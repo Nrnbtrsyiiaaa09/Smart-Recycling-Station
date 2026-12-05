@@ -121,3 +121,15 @@ Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) in your browser.
 ### Option 3: Direct File Open
 
 You can also double-click `index.html` directly in your file explorer (`file://`)—the dashboard avoids ES module CORS restrictions and runs in **Sample Telemetry** mode immediately. (To fetch live ThingSpeak data, serving via `http://127.0.0.1:8080` is recommended.)
+
+---
+
+## Deploying to GitHub Pages
+
+1. Commit and push your local changes (including `index.html`, `css/`, `js/`, `.nojekyll`, and `README.md`) to your GitHub repository.
+2. In your GitHub repository, open **Settings → Pages**.
+3. Under **Build and deployment**, set **Source** to **Deploy from a branch**, select your main branch (e.g. `main`) and folder **`/ (root)`**, then click **Save**.
+4. Once published, open the live URL (`https://<your-username>.github.io/Smart-Recycling-Station/`).
+5. Because API keys are not hardcoded in the repository, each visitor initially sees **Sample Telemetry** mode. To view live hardware readings online, open **Settings** in the dashboard sidebar and enter your **Channel ID** (and **Read API Key** if the channel is private), then click **Save & Fetch ThingSpeak**.
+
+> **Note on Private Repositories:** Standard **GitHub Free** accounts only support GitHub Pages on **public** repositories. Publishing GitHub Pages from a **private** repository requires **GitHub Pro** (included free for students via the **GitHub Student Developer Pack**), **GitHub Team**, or **GitHub Enterprise**.

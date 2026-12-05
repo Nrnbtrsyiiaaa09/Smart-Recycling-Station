@@ -1,0 +1,33 @@
+# Environment & Secret Files
+.env
+.env.*
+!.env.example
+*.local
+js/config.local.js
+
+# Arduino / ESP8266 Firmware Secrets & Build Artifacts
+secrets.h
+arduino_secrets.h
+**/secrets.h
+**/arduino_secrets.h
+*.bin
+*.elf
+*.hex
+build/
+.pio/
+
+# Node / Package Dependencies (if added later)
+node_modules/
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+*.log

@@ -4,13 +4,22 @@
   const SRS = (global.SRS = global.SRS || {});
 
   const AUTO_REFRESH_INTERVAL_MS = 20000; // 20 seconds (matches ThingSpeak upload interval)
+  const ADMIN_SECTIONS = new Set(["user-management", "settings"]);
   let autoRefreshTimerId = null;
   let isRequestInFlight = false;
+  let unsubscribeSettings = null;
+  let unsubscribeAlerts = null;
+  let unsubscribeUsers = null;
+  let unsubscribeCurrentUser = null;
+  let isTerminatingSession = false;
+  let pendingAuthError = null;
+  let lastSyncedChannelKey = "";
+  let lastTsData = null;
 
   const SECTION_META = {
     overview: {
       title: "Overview",
-      subtitle: "Smart Recycling Station · Live Demo Summary & Historical Trends"
+      subtitle: "Smart Recycling Station · UTHM Campus (BIW33803 · SDG 11.6)"
     },
     "bin-monitoring": {
       title: "Bin Monitoring",
@@ -22,15 +31,15 @@
     },
     alerts: {
       title: "Alerts",
-      subtitle: "Bin Fill Warnings, Sensor Diagnostics & System Events"
+      subtitle: "Live Threshold Alerts, Sensor Diagnostics & Audit Log"
     },
     "user-management": {
       title: "User Management",
-      subtitle: "Operator & Maintenance Directory (Authentication Disabled in Prototype)"
+      subtitle: "Admin & Staff Directory (Firebase Auth & Firestore)"
     },
     settings: {
       title: "Settings",
-      subtitle: "WeMos D1 R2 ESP8266 Node & ThingSpeak Cloud Preview"
+      subtitle: "WeMos D1 R2 ESP8266 Node, ThingSpeak & Item Thresholds"
     }
   };
 
@@ -51,9 +60,216 @@
   function updateAlertBadge() {
     const badge = document.getElementById("nav-alert-badge");
     if (!badge) return;
-    const activeCount = SRS.state.alerts.filter((a) => !a.resolved).length;
+    const alerts = SRS.getVisibleAlerts();
+    const activeCount = alerts.filter((a) => !a.resolved).length;
     badge.textContent = String(activeCount);
     badge.style.display = activeCount > 0 ? "inline-flex" : "none";
+  }
+
+  function isAuthenticated() {
+    return SRS.state.auth.status === "authenticated";
+  }
+
+  function isAdmin() {
+    return isAuthenticated() && SRS.state.auth.user?.role === "admin";
+  }
+
+  function isStaffRestrictedSection(sectionId) {
+    return isAuthenticated() && !isAdmin() && ADMIN_SECTIONS.has(sectionId);
+  }
+
+  function clearFirestoreListeners() {
+    if (typeof unsubscribeCurrentUser === "function") {
+      unsubscribeCurrentUser();
+      unsubscribeCurrentUser = null;
+    }
+    if (typeof unsubscribeSettings === "function") {
+      unsubscribeSettings();
+      unsubscribeSettings = null;
+    }
+    if (typeof unsubscribeAlerts === "function") {
+      unsubscribeAlerts();
+      unsubscribeAlerts = null;
+    }
+    if (typeof unsubscribeUsers === "function") {
+      unsubscribeUsers();
+      unsubscribeUsers = null;
+    }
+  }
+
+  function clearRenderedAppDom() {
+    const mainEl = document.getElementById("main-content");
+    if (mainEl) mainEl.innerHTML = "";
+    closeModal();
+    closeSidebar();
+  }
+
+  async function terminateSessionImmediately(reason) {
+    if (isTerminatingSession) return;
+    isTerminatingSession = true;
+    const message = reason || "Your session is no longer valid. Please sign in again.";
+    pendingAuthError = message;
+
+    clearFirestoreListeners();
+    stopAutoRefresh();
+    lastSyncedChannelKey = "";
+    lastTsData = null;
+
+    SRS.setLiveAlerts([]);
+    SRS.restoreSampleData("sample", null);
+    SRS.restoreSampleUsers();
+    if (typeof SRS.clearSensitiveStationConfig === "function") {
+      SRS.clearSensitiveStationConfig();
+    }
+    clearRenderedAppDom();
+
+    SRS.state.auth = {
+      status: "unauthenticated",
+      user: null,
+      firebaseConfigured: Boolean(SRS.firebase && SRS.firebase.isReady()),
+      error: message
+    };
+    updateAuthChrome();
+
+    try {
+      if (SRS.firebase) {
+        await SRS.firebase.signOut();
+      }
+    } catch (_err) {
+      // Auth state already reset to unauthenticated UI
+    } finally {
+      isTerminatingSession = false;
+    }
+  }
+
+  function updateAuthChrome() {
+    const { auth } = SRS.state;
+    const authGate = document.getElementById("auth-gate");
+    const appShell = document.getElementById("app-shell");
+    const checkingBox = document.getElementById("auth-checking-box");
+    const loginForm = document.getElementById("login-form");
+    const errorBox = document.getElementById("auth-error-box");
+    const configBadge = document.getElementById("firebase-config-status");
+    const userNameEl = document.getElementById("sidebar-user-name");
+    const userEmailEl = document.getElementById("sidebar-user-email");
+    const userRoleEl = document.getElementById("sidebar-user-role");
+    const signOutBtn = document.getElementById("sign-out-btn");
+
+    const showApp = auth.status === "authenticated" || auth.status === "sample_preview";
+    if (authGate) authGate.classList.toggle("hidden", showApp);
+    if (appShell) appShell.classList.toggle("hidden", !showApp);
+
+    if (checkingBox) checkingBox.classList.toggle("hidden", auth.status !== "checking");
+    if (loginForm) loginForm.classList.toggle("hidden", auth.status === "checking");
+
+    if (errorBox) {
+      if (auth.error) {
+        errorBox.textContent = auth.error;
+        errorBox.classList.remove("hidden");
+      } else {
+        errorBox.textContent = "";
+        errorBox.classList.add("hidden");
+      }
+    }
+
+    if (configBadge) {
+      const ready = Boolean(SRS.firebase && SRS.firebase.isReady());
+      configBadge.textContent = ready ? "Firebase Ready" : "Firebase Config Required";
+      configBadge.className = "badge " + (ready ? "badge-green" : "badge-amber");
+    }
+
+    if (userNameEl && userEmailEl && userRoleEl && signOutBtn) {
+      if (auth.status === "authenticated" && auth.user) {
+        userNameEl.textContent = auth.user.name;
+        userEmailEl.textContent = auth.user.email;
+        const roleLabel = auth.user.role === "admin" ? "Admin" : "Staff";
+        userRoleEl.textContent = roleLabel;
+        userRoleEl.className = "badge " + (auth.user.role === "admin" ? "badge-green" : "badge-teal");
+        signOutBtn.textContent = "Sign Out";
+      } else {
+        userNameEl.textContent = "Offline Preview";
+        userEmailEl.textContent = "Sample Mode (No Login)";
+        userRoleEl.textContent = "Sample";
+        userRoleEl.className = "badge badge-slate";
+        signOutBtn.textContent = "Sign In";
+      }
+    }
+
+    const hideAdminNav = auth.status === "authenticated" && auth.user?.role !== "admin";
+    document.querySelectorAll('[data-admin-only="true"]').forEach((el) => {
+      el.classList.toggle("hidden", hideAdminNav);
+    });
+  }
+
+  SRS.evaluateThresholdCandidates = function (bins, cycleNumber, thresholds, formattedTime) {
+    const warn = Number(thresholds?.warningCount) || 6;
+    const crit = Number(thresholds?.criticalCount) || 10;
+    const cycleTag = cycleNumber ? `cycle-${cycleNumber}` : "live";
+    const cycleLabel = cycleNumber ? `Cycle #${cycleNumber}` : "the current cycle";
+    const tsLabel = formattedTime || "Live Sync";
+    const candidates = [];
+
+    (bins || []).forEach((bin) => {
+      const count = Number(bin.count) || 0;
+      if (count >= crit) {
+        candidates.push({
+          alertId: `${cycleTag}-${bin.id}-critical`,
+          severity: "critical",
+          title: `${bin.name} Critical Count (${count} items)`,
+          message: `${bin.name} reached ${count} items in ${cycleLabel} (critical threshold: ${crit} items). Empty or inspect bin immediately.`,
+          binId: bin.id,
+          binName: bin.name,
+          cycleNumber: cycleNumber || 0,
+          itemCount: count,
+          threshold: crit,
+          timestamp: tsLabel,
+          createdAtMs: Date.now()
+        });
+      } else if (count >= warn) {
+        candidates.push({
+          alertId: `${cycleTag}-${bin.id}-warning`,
+          severity: "warning",
+          title: `${bin.name} Warning Count (${count} items)`,
+          message: `${bin.name} reached ${count} items in ${cycleLabel} (warning threshold: ${warn} items). Plan collection soon.`,
+          binId: bin.id,
+          binName: bin.name,
+          cycleNumber: cycleNumber || 0,
+          itemCount: count,
+          threshold: warn,
+          timestamp: tsLabel,
+          createdAtMs: Date.now()
+        });
+      }
+    });
+
+    return candidates;
+  };
+
+  async function evaluateLiveThresholdAlerts(tsData) {
+    if (!isAuthenticated() || !SRS.firebase || !SRS.firebase.isReady() || !tsData) {
+      return;
+    }
+
+    const cycleNumber =
+      tsData.cycles?.currentCycle?.cycleNumber ||
+      (tsData.cycles?.allCycles?.length ? tsData.cycles.allCycles[tsData.cycles.allCycles.length - 1].cycleNumber : 0);
+
+    const candidates = SRS.evaluateThresholdCandidates(
+      SRS.state.bins,
+      cycleNumber || tsData.latestEntryId,
+      SRS.state.station.thresholds,
+      tsData.latestFormattedTime
+    );
+
+    for (const c of candidates) {
+      const alreadyExists = SRS.state.liveAlerts.some((a) => a.id === c.alertId);
+      if (alreadyExists) continue;
+      try {
+        await SRS.firebase.createAlertIfAbsent(c.alertId, c, SRS.state.auth.user);
+      } catch (_err) {
+        // Avoid interrupting live telemetry refresh if another user just created the same cycle doc
+      }
+    }
   }
 
   function openSidebar() {
@@ -82,7 +298,11 @@
   }
 
   function navigateTo(sectionId, updateHash = true) {
-    const target = SECTION_META[sectionId] ? sectionId : "overview";
+    let target = SECTION_META[sectionId] ? sectionId : "overview";
+    if (isStaffRestrictedSection(target)) {
+      target = "overview";
+      showToast("Admin role required to access that section.");
+    }
     SRS.state.activeSection = target;
 
     if (updateHash && global.location.hash !== `#${target}`) {
@@ -218,6 +438,14 @@
   }
 
   async function syncThingSpeak(showSuccessToast = true) {
+    if (!isAuthenticated()) {
+      stopAutoRefresh();
+      if (showSuccessToast) {
+        showToast("Sign in with Firebase Admin or Staff to sync Live ThingSpeak.");
+      }
+      return;
+    }
+
     if (isRequestInFlight) {
       return;
     }
@@ -229,7 +457,9 @@
       stopAutoRefresh();
       SRS.restoreSampleData("sample", "No ThingSpeak Channel ID configured yet.");
       renderActiveView();
-      showToast("Enter a ThingSpeak Channel ID in Settings first.");
+      if (showSuccessToast) {
+        showToast(isAdmin() ? "Enter a ThingSpeak Channel ID in Settings first." : "ThingSpeak is not configured yet. Ask an Admin.");
+      }
       return;
     }
 
@@ -243,9 +473,12 @@
       const tsData = await SRS.thingspeak.fetchChannelData({
         channelId,
         readKey,
-        results: 100
+        days: 30,
+        results: 8000
       });
+      lastTsData = tsData;
       SRS.applyThingSpeakData(tsData);
+      await evaluateLiveThresholdAlerts(tsData);
       refreshCurrentSectionForTelemetry();
       if (showSuccessToast) {
         showToast(`Synced Entry #${tsData.latestEntryId} from ThingSpeak.`);
@@ -327,23 +560,18 @@
       });
     });
 
-    // Bin Monitoring: Simulate disposal event
+    // Bin Monitoring: Simulate disposal event (Sample mode only)
     main.querySelectorAll("[data-simulate-bin]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (SRS.state.telemetry.mode === "live") return;
         const binId = btn.getAttribute("data-simulate-bin");
         const bin = SRS.state.bins.find((b) => b.id === binId);
         if (!bin) return;
 
         bin.count += 1;
-        if (typeof bin.fillPercent === "number") {
-          bin.fillPercent = Math.min(100, bin.fillPercent + 2);
-        }
-        if (typeof bin.estimatedKg === "number") {
-          bin.estimatedKg = Number((bin.estimatedKg + 0.05).toFixed(2));
-        }
 
         const labels = {
-          metal: { item: "Simulated aluminium can detected", sensor: "M18 Inductive + FC-51 IR #1" },
+          metal: { item: "Simulated aluminium can detected", sensor: "M18 Inductive Sensor + FC-51 IR #1" },
           other: { item: "Simulated PET bottle sorted", sensor: "FC-51 IR #2" },
           general: { item: "Simulated general waste deposited", sensor: "FC-51 IR #3" }
         };
@@ -361,40 +589,104 @@
         if (syncEl) syncEl.textContent = "Last update: Just now";
 
         renderActiveView();
-        showToast(`Logged 1 item in ${bin.name}`);
+        showToast(`Logged 1 sample item in ${bin.name}`);
       });
     });
 
-    // Bin Monitoring: Mark emptied
+    // Bin Monitoring: Reset Sample Count (Sample mode only)
     main.querySelectorAll("[data-empty-bin]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (SRS.state.telemetry.mode === "live") return;
         const binId = btn.getAttribute("data-empty-bin");
         const bin = SRS.state.bins.find((b) => b.id === binId);
         if (!bin) return;
 
-        bin.fillPercent = 0;
-        bin.estimatedKg = 0;
-        bin.lastEmptied = "Just now";
+        bin.count = 0;
+        bin.lastUpdatedLabel = "Sample Reset";
         renderActiveView();
-        showToast(`${bin.name} reset to 0% fill.`);
+        showToast(`${bin.name} sample count reset to 0.`);
       });
     });
 
-    // Analytics: Mock CSV Export
+    // Analytics: CSV Export (actual ThingSpeak readings & cycles in live mode; sample counts in sample mode)
     const exportBtn = document.getElementById("export-csv-btn");
     if (exportBtn) {
       exportBtn.addEventListener("click", () => {
-        const rows = [["Bin", "Items", "FillPercent", "EstimatedKg"]];
-        SRS.state.bins.forEach((b) => rows.push([b.name, b.count, b.fillPercent, b.estimatedKg]));
-        const csv = rows.map((r) => r.join(",")).join("\n");
+        const csvCell = (val) => {
+          const s = String(val === null || val === undefined ? "" : val);
+          return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        };
+
+        const isLive = SRS.state.telemetry.mode === "live";
+        const rows = [];
+        let filename = "smart-recycling-station-sample.csv";
+
+        if (isLive) {
+          filename = "smart-recycling-station-thingspeak-data.csv";
+          rows.push(["# Completed & Active 2-Minute Cycles"]);
+          rows.push([
+            "Cycle",
+            "Status",
+            "StartTime",
+            "EndTime",
+            "Uploads",
+            "Bin 1 - Metal",
+            "Bin 2 - Other Recyclables",
+            "Bin 3 - General Waste",
+            "TotalItems",
+            "RecyclingRatePercent"
+          ]);
+          (SRS.state.cycles.allCycles || []).forEach((c) => {
+            rows.push([
+              `Cycle #${c.cycleNumber}`,
+              c.status,
+              c.startTime,
+              c.endTime,
+              c.readingCount,
+              c.metal,
+              c.other,
+              c.general,
+              c.total,
+              c.recyclingRate
+            ]);
+          });
+
+          rows.push([]);
+          rows.push(["# Actual ThingSpeak Readings (Fields 1-4)"]);
+          rows.push([
+            "EntryID",
+            "CreatedAt",
+            "Bin 1 - Metal",
+            "Bin 2 - Other Recyclables",
+            "Bin 3 - General Waste",
+            "M18_Field4_Raw",
+            "M18_Status"
+          ]);
+          (SRS.state.telemetry.rawFeeds || []).forEach((f) => {
+            rows.push([
+              f.entry_id,
+              f.created_at,
+              f.field1,
+              f.field2,
+              f.field3,
+              f.field4Status ? f.field4Status.raw : "",
+              f.field4Status ? f.field4Status.label : ""
+            ]);
+          });
+        } else {
+          rows.push(["Bin", "SampleItemCount", "SampleCountTarget"]);
+          SRS.state.bins.forEach((b) => rows.push([b.name, b.count, b.sampleTarget]));
+        }
+
+        const csv = rows.map((r) => r.map(csvCell).join(",")).join("\n");
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = "smart-recycling-station-sample.csv";
+        link.download = filename;
         link.click();
         URL.revokeObjectURL(url);
-        showToast("Sample analytics CSV exported.");
+        showToast(isLive ? "ThingSpeak cycles & readings CSV exported." : "Sample item counts CSV exported.");
       });
     }
 
@@ -406,40 +698,90 @@
       });
     });
 
-    // Alerts: Acknowledge / Resolve
+    // Alerts: Acknowledge / Resolve / Delete
     main.querySelectorAll("[data-ack-alert]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-ack-alert");
-        const alert = SRS.state.alerts.find((a) => a.id === id);
+        if (isAuthenticated()) {
+          try {
+            await SRS.firebase.acknowledgeAlert(id, SRS.state.auth.user);
+            showToast("Alert acknowledged in Firestore.");
+          } catch (err) {
+            showToast(err?.message || "Failed to acknowledge alert.");
+          }
+          return;
+        }
+        const alert = SRS.state.sampleAlerts.find((a) => a.id === id);
         if (alert) {
           alert.acknowledged = true;
           renderActiveView();
-          showToast("Alert acknowledged.");
+          showToast("Sample alert acknowledged.");
         }
       });
     });
 
     main.querySelectorAll("[data-resolve-alert]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-resolve-alert");
-        const alert = SRS.state.alerts.find((a) => a.id === id);
+        if (isAuthenticated()) {
+          try {
+            await SRS.firebase.resolveAlert(id, SRS.state.auth.user);
+            showToast("Alert marked resolved in Firestore.");
+          } catch (err) {
+            showToast(err?.message || "Failed to resolve alert.");
+          }
+          return;
+        }
+        const alert = SRS.state.sampleAlerts.find((a) => a.id === id);
         if (alert) {
           alert.resolved = true;
           alert.acknowledged = true;
           renderActiveView();
-          showToast("Alert marked as resolved.");
+          showToast("Sample alert marked as resolved.");
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-delete-alert]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!isAdmin()) {
+          showToast("Only Admin accounts can delete alerts.");
+          return;
+        }
+        const id = btn.getAttribute("data-delete-alert");
+        try {
+          await SRS.firebase.deleteAlert(id);
+          showToast("Alert deleted from Firestore.");
+        } catch (err) {
+          showToast(err?.message || "Failed to delete alert.");
         }
       });
     });
 
     const ackAllBtn = document.getElementById("ack-all-alerts-btn");
     if (ackAllBtn) {
-      ackAllBtn.addEventListener("click", () => {
-        SRS.state.alerts.forEach((a) => {
-          if (!a.resolved) a.acknowledged = true;
+      ackAllBtn.addEventListener("click", async () => {
+        const activeList = SRS.getVisibleAlerts().filter((a) => !a.resolved && !a.acknowledged);
+        if (activeList.length === 0) {
+          showToast("No unacknowledged active alerts.");
+          return;
+        }
+        if (isAuthenticated()) {
+          try {
+            await Promise.all(
+              activeList.map((a) => SRS.firebase.acknowledgeAlert(a.id, SRS.state.auth.user))
+            );
+            showToast(`Acknowledged ${activeList.length} alert(s) in Firestore.`);
+          } catch (err) {
+            showToast(err?.message || "Failed to acknowledge alerts.");
+          }
+          return;
+        }
+        activeList.forEach((a) => {
+          a.acknowledged = true;
         });
         renderActiveView();
-        showToast("All active alerts acknowledged.");
+        showToast("All active sample alerts acknowledged.");
       });
     }
 
@@ -466,23 +808,61 @@
       });
     }
 
-    main.querySelectorAll("[data-toggle-user]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-toggle-user");
-        const user = SRS.state.users.find((u) => u.id === id);
-        if (user) {
-          user.status = user.status === "Active" ? "Inactive" : "Active";
+    main.querySelectorAll("[data-user-role-select]").forEach((sel) => {
+      sel.addEventListener("change", async (e) => {
+        if (!isAdmin()) return;
+        const uid = sel.getAttribute("data-user-role-select");
+        if (uid === SRS.state.auth.user?.uid) {
+          showToast("You cannot change your own role.");
           renderActiveView();
-          showToast(`Updated ${user.name} status to ${user.status}.`);
+          return;
         }
+        const nextRole = e.target.value;
+        try {
+          await SRS.firebase.updateUserProfile(uid, { role: nextRole });
+          showToast(`Updated role to ${nextRole === "admin" ? "Admin" : "Staff"}.`);
+        } catch (err) {
+          showToast(err?.message || "Failed to update user role.");
+          renderActiveView();
+        }
+      });
+    });
+
+    main.querySelectorAll("[data-toggle-user]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-toggle-user");
+        const user = SRS.state.users.find((u) => (u.uid || u.id) === id);
+        if (!user) return;
+        if (isAuthenticated()) {
+          if (!isAdmin()) {
+            showToast("Admin role required.");
+            return;
+          }
+          if (id === SRS.state.auth.user?.uid) {
+            showToast("You cannot deactivate your own account.");
+            return;
+          }
+          const nextStatus = user.status === "active" ? "inactive" : "active";
+          try {
+            await SRS.firebase.updateUserProfile(id, { status: nextStatus });
+            showToast(`Updated ${user.name} status to ${nextStatus}.`);
+          } catch (err) {
+            showToast(err?.message || "Failed to update user status.");
+          }
+          return;
+        }
+        user.status = user.status === "active" ? "inactive" : "active";
+        renderActiveView();
+        showToast(`Updated ${user.name} status to ${user.status} (sample).`);
       });
     });
 
     const addUserBtn = document.getElementById("open-add-user-btn");
     if (addUserBtn) {
       addUserBtn.addEventListener("click", () => {
+        const authMode = isAuthenticated();
         openModal(
-          "Add Team Member (UI Preview)",
+          authMode ? "Create Firebase Station User" : "Add Team Member (Sample Preview)",
           `
             <form id="add-user-form" style="display:flex; flex-direction:column; gap:14px;">
               <div class="form-field">
@@ -490,47 +870,86 @@
                 <input id="new-user-name" class="input" type="text" placeholder="e.g. Siti Aishah" required />
               </div>
               <div class="form-field">
-                <label class="form-label" for="new-user-email">University Email</label>
-                <input id="new-user-email" class="input" type="email" placeholder="name@uitm.edu.my" required />
+                <label class="form-label" for="new-user-email">Email Address</label>
+                <input id="new-user-email" class="input" type="email" placeholder="staff@uthm.edu.my" required />
               </div>
+              ${
+                authMode
+                  ? `<div class="form-field">
+                       <label class="form-label" for="new-user-password">Temporary Password (min 6 chars)</label>
+                       <input id="new-user-password" class="input" type="password" minlength="6" autocomplete="new-password" placeholder="At least 6 characters" required />
+                     </div>`
+                  : ""
+              }
               <div class="form-field">
                 <label class="form-label" for="new-user-role">Role</label>
                 <select id="new-user-role" class="select">
-                  <option value="Operator">Operator</option>
-                  <option value="Supervisor">Supervisor</option>
-                  <option value="Maintenance">Maintenance</option>
-                  <option value="Viewer">Viewer</option>
-                  <option value="Admin">Admin</option>
+                  <option value="staff">Staff (Monitor &amp; Manage Alerts)</option>
+                  <option value="admin">Admin (Full Station Control)</option>
                 </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="new-user-dept">Assigned Unit / Department</label>
+                <input id="new-user-dept" class="input" type="text" value="UTHM Campus" />
               </div>
               <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
                 <button type="button" class="btn btn-secondary" id="cancel-modal-btn">Cancel</button>
-                <button type="submit" class="btn btn-primary">Add Member</button>
+                <button type="submit" id="save-new-user-btn" class="btn btn-primary">${authMode ? "Create User Account" : "Add Sample Member"}</button>
               </div>
             </form>
           `
         );
 
         document.getElementById("cancel-modal-btn")?.addEventListener("click", closeModal);
-        document.getElementById("add-user-form")?.addEventListener("submit", (ev) => {
+        document.getElementById("add-user-form")?.addEventListener("submit", async (ev) => {
           ev.preventDefault();
           const name = document.getElementById("new-user-name").value.trim();
           const email = document.getElementById("new-user-email").value.trim();
           const role = document.getElementById("new-user-role").value;
+          const department = document.getElementById("new-user-dept").value.trim() || "UTHM Campus";
           if (!name || !email) return;
+
+          if (authMode) {
+            if (!isAdmin()) {
+              showToast("Only Admins can create accounts.");
+              return;
+            }
+            const password = document.getElementById("new-user-password")?.value || "";
+            const submitBtn = document.getElementById("save-new-user-btn");
+            if (submitBtn) {
+              submitBtn.disabled = true;
+              submitBtn.textContent = "Creating...";
+            }
+            try {
+              await SRS.firebase.createUserAccount(
+                { name, email, password, role, status: "active", department },
+                SRS.state.auth.user
+              );
+              closeModal();
+              showToast(`Created Firebase ${role === "admin" ? "Admin" : "Staff"} account for ${name}.`);
+            } catch (err) {
+              if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Create User Account";
+              }
+              showToast(err?.message || "Failed to create user account.");
+            }
+            return;
+          }
 
           SRS.state.users.unshift({
             id: `USR-${Date.now()}`,
+            uid: `USR-${Date.now()}`,
             name,
             email,
             role,
-            assignedUnit: "Unit 01 · Engineering Lobby",
-            lastActive: "Just added",
-            status: "Active"
+            department,
+            lastActive: "Sample preview",
+            status: "active"
           });
           closeModal();
           renderActiveView();
-          showToast(`${name} added to preview directory.`);
+          showToast(`${name} added to sample preview directory.`);
         });
       });
     }
@@ -547,38 +966,64 @@
       });
     }
 
-    function readSettingsInputs(useLiveFlag) {
-      const warnVal = Number(document.getElementById("cfg-warn-fill")?.value) || 75;
-      const critVal = Number(document.getElementById("cfg-crit-fill")?.value) || 90;
+    function readSettingsValues() {
+      const warnVal = Math.round(Number(document.getElementById("cfg-warn-count")?.value) || 6);
+      const critVal = Math.round(Number(document.getElementById("cfg-crit-count")?.value) || 10);
 
+      if (warnVal < 1) {
+        showToast("Warning item count must be at least 1.");
+        return null;
+      }
       if (warnVal >= critVal) {
-        showToast("Warning threshold must be lower than Critical threshold.");
-        return false;
+        showToast("Warning item threshold must be lower than Critical threshold.");
+        return null;
       }
 
-      SRS.state.station.name = document.getElementById("cfg-station-name").value.trim();
-      SRS.state.station.location = document.getElementById("cfg-station-location").value.trim();
-      SRS.state.station.sampleIntervalSec = Number(document.getElementById("cfg-interval").value) || 15;
-      SRS.state.station.thingspeak.channelId = document.getElementById("cfg-ts-channel").value.trim();
-      SRS.state.station.thingspeak.readKey = document.getElementById("cfg-ts-read").value.trim();
-      SRS.state.station.thresholds.warningFill = warnVal;
-      SRS.state.station.thresholds.criticalFill = critVal;
+      return {
+        stationName: document.getElementById("cfg-station-name").value.trim(),
+        location: document.getElementById("cfg-station-location").value.trim(),
+        sampleIntervalSec: Number(document.getElementById("cfg-interval").value) || 20,
+        channelId: document.getElementById("cfg-ts-channel").value.trim(),
+        readKey: document.getElementById("cfg-ts-read").value.trim(),
+        warningCount: warnVal,
+        criticalCount: critVal
+      };
+    }
 
-      SRS.thingspeak.saveConfig({
-        channelId: SRS.state.station.thingspeak.channelId,
-        readKey: SRS.state.station.thingspeak.readKey,
-        useLive: useLiveFlag,
-        sampleIntervalSec: SRS.state.station.sampleIntervalSec
+    async function persistSettings(values) {
+      if (isAuthenticated()) {
+        if (!isAdmin()) {
+          showToast("Admin role required to update settings.");
+          return false;
+        }
+        await SRS.firebase.saveSettings(values, SRS.state.auth.user);
+      }
+      SRS.applySettingsFromFirestore({
+        stationName: values.stationName,
+        location: values.location,
+        sampleIntervalSec: values.sampleIntervalSec,
+        thingspeak: { channelId: values.channelId, readKey: values.readKey },
+        thresholds: { warningCount: values.warningCount, criticalCount: values.criticalCount }
       });
       return true;
     }
 
     const connectTsBtn = document.getElementById("connect-thingspeak-btn");
     if (connectTsBtn) {
-      connectTsBtn.addEventListener("click", () => {
-        if (!readSettingsInputs(true)) return;
-        startAutoRefresh();
-        syncThingSpeak(true);
+      connectTsBtn.addEventListener("click", async () => {
+        const vals = readSettingsValues();
+        if (!vals) return;
+        try {
+          if (!(await persistSettings(vals))) return;
+          if (!isAuthenticated()) {
+            showToast("Sign in with Firebase Admin to connect Live ThingSpeak.");
+            return;
+          }
+          startAutoRefresh();
+          await syncThingSpeak(true);
+        } catch (err) {
+          showToast(err?.message || "Failed to save settings to Firestore.");
+        }
       });
     }
 
@@ -586,35 +1031,228 @@
     if (sampleModeBtn) {
       sampleModeBtn.addEventListener("click", () => {
         stopAutoRefresh();
-        if (!readSettingsInputs(false)) return;
-        SRS.restoreSampleData("sample", null);
+        lastTsData = null;
+        SRS.restoreSampleData("sample", null, { preserveCredentials: isAuthenticated() });
         renderActiveView();
-        showToast("Switched back to Sample Telemetry mode.");
+        showToast("Switched view to Sample Telemetry (Firestore alerts remain isolated).");
       });
     }
 
     const settingsForm = document.getElementById("settings-form");
     if (settingsForm) {
-      settingsForm.addEventListener("submit", (e) => {
+      settingsForm.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const keepLive = SRS.state.telemetry.mode === "live";
-        if (!readSettingsInputs(keepLive)) return;
-        if (!SRS.state.station.thingspeak.channelId) {
-          stopAutoRefresh();
+        const vals = readSettingsValues();
+        if (!vals) return;
+        try {
+          if (!(await persistSettings(vals))) return;
+          if (!vals.channelId) {
+            stopAutoRefresh();
+          }
+          if (isAuthenticated() && lastTsData) {
+            await evaluateLiveThresholdAlerts(lastTsData);
+          }
+          renderActiveView();
+          showToast(isAuthenticated() ? "Settings saved to Firestore." : "Applied to offline sample preview.");
+        } catch (err) {
+          showToast(err?.message || "Failed to save settings.");
         }
-        showToast("Settings saved in browser.");
       });
     }
   }
 
-  function init() {
-    const savedConfig = SRS.thingspeak.loadConfig();
-    if (savedConfig) {
-      SRS.state.station.thingspeak.channelId = savedConfig.channelId;
-      SRS.state.station.thingspeak.readKey = savedConfig.readKey;
-      SRS.state.station.sampleIntervalSec = savedConfig.sampleIntervalSec || 15;
+  function enterSamplePreviewMode(message) {
+    pendingAuthError = null;
+    stopAutoRefresh();
+    clearFirestoreListeners();
+    lastSyncedChannelKey = "";
+    lastTsData = null;
+
+    SRS.state.auth = {
+      status: "sample_preview",
+      user: null,
+      firebaseConfigured: Boolean(SRS.firebase && SRS.firebase.isReady()),
+      error: null
+    };
+    SRS.setLiveAlerts([]);
+    SRS.restoreSampleData("sample", null);
+    SRS.restoreSampleUsers();
+    if (typeof SRS.clearSensitiveStationConfig === "function") {
+      SRS.clearSensitiveStationConfig();
+    }
+    SRS.syncVisibleAlerts();
+    updateAuthChrome();
+    navigateTo("overview", false);
+    if (message) showToast(message);
+  }
+
+  function startAuthenticatedSession(userProfile) {
+    pendingAuthError = null;
+    clearFirestoreListeners();
+    stopAutoRefresh();
+    lastSyncedChannelKey = "";
+    lastTsData = null;
+
+    SRS.state.auth = {
+      status: "authenticated",
+      user: userProfile,
+      firebaseConfigured: true,
+      error: null
+    };
+    SRS.setLiveAlerts([]);
+    SRS.syncVisibleAlerts();
+
+    if (typeof SRS.firebase.subscribeCurrentUserProfile === "function") {
+      unsubscribeCurrentUser = SRS.firebase.subscribeCurrentUserProfile(
+        userProfile.uid,
+        userProfile.email,
+        (reason) => {
+          terminateSessionImmediately(reason);
+        },
+        (updatedProfile) => {
+          const prevRole = SRS.state.auth.user?.role;
+          SRS.state.auth.user = updatedProfile;
+          updateAuthChrome();
+
+          if (prevRole !== updatedProfile.role) {
+            if (updatedProfile.role === "admin" && !unsubscribeUsers) {
+              unsubscribeUsers = SRS.firebase.subscribeUsers(
+                (usersList) => {
+                  SRS.state.users = usersList;
+                  if (SRS.state.activeSection === "user-management") {
+                    renderActiveView();
+                  }
+                },
+                (err) => {
+                  showToast(err?.message || "Unable to load users from Firestore.");
+                }
+              );
+            } else if (updatedProfile.role !== "admin" && typeof unsubscribeUsers === "function") {
+              unsubscribeUsers();
+              unsubscribeUsers = null;
+              SRS.state.users = [];
+            }
+
+            if (isStaffRestrictedSection(SRS.state.activeSection)) {
+              navigateTo("overview", true);
+            } else {
+              renderActiveView();
+            }
+          }
+        }
+      );
     }
 
+    unsubscribeSettings = SRS.firebase.subscribeSettings(
+      (cfg) => {
+        if (!cfg) return;
+        SRS.applySettingsFromFirestore(cfg);
+        const channelKey = `${cfg.thingspeak?.channelId || ""}|${cfg.thingspeak?.readKey || ""}`;
+        if (cfg.thingspeak?.channelId && channelKey !== lastSyncedChannelKey) {
+          lastSyncedChannelKey = channelKey;
+          startAutoRefresh();
+          syncThingSpeak(false);
+        } else if (!cfg.thingspeak?.channelId) {
+          lastSyncedChannelKey = "";
+          stopAutoRefresh();
+        } else if (lastTsData) {
+          evaluateLiveThresholdAlerts(lastTsData);
+        }
+        renderActiveView();
+      },
+      (err) => {
+        showToast(err?.message || "Unable to read station settings from Firestore.");
+      }
+    );
+
+    unsubscribeAlerts = SRS.firebase.subscribeAlerts(
+      (alertsList) => {
+        SRS.setLiveAlerts(alertsList);
+        updateAlertBadge();
+        if (SRS.state.activeSection === "alerts" || SRS.state.activeSection === "overview") {
+          renderActiveView();
+        }
+      },
+      (err) => {
+        showToast(err?.message || "Unable to read alerts from Firestore.");
+      }
+    );
+
+    if (userProfile.role === "admin") {
+      unsubscribeUsers = SRS.firebase.subscribeUsers(
+        (usersList) => {
+          SRS.state.users = usersList;
+          if (SRS.state.activeSection === "user-management") {
+            renderActiveView();
+          }
+        },
+        (err) => {
+          showToast(err?.message || "Unable to load users from Firestore.");
+        }
+      );
+    } else {
+      SRS.state.users = [];
+    }
+
+    updateAuthChrome();
+    const initialHash = global.location.hash.replace("#", "");
+    const nextSection = SECTION_META[initialHash] && !isStaffRestrictedSection(initialHash)
+      ? initialHash
+      : "overview";
+    navigateTo(nextSection, false);
+  }
+
+  function populateFirebaseConfigInputs() {
+    if (!SRS.firebase) return;
+    const cfg = SRS.firebase.getStoredConfig();
+    if (!cfg) return;
+    const map = {
+      "fb-api-key": cfg.apiKey || "",
+      "fb-auth-domain": cfg.authDomain || "",
+      "fb-project-id": cfg.projectId || "",
+      "fb-app-id": cfg.appId || ""
+    };
+    Object.keys(map).forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = map[id];
+    });
+  }
+
+  function wireFirebaseAuthObserver() {
+    if (!SRS.firebase || !SRS.firebase.isReady()) return;
+    SRS.firebase.observeAuthState((authEvent) => {
+      if (authEvent.status === "authenticated" && authEvent.user) {
+        startAuthenticatedSession(authEvent.user);
+      } else {
+        clearFirestoreListeners();
+        stopAutoRefresh();
+        lastSyncedChannelKey = "";
+        lastTsData = null;
+        SRS.setLiveAlerts([]);
+        SRS.restoreSampleData("sample", null);
+        SRS.restoreSampleUsers();
+        if (typeof SRS.clearSensitiveStationConfig === "function") {
+          SRS.clearSensitiveStationConfig();
+        }
+
+        // Keep offline sample preview if user explicitly selected it and signed-out state fired at startup
+        if (SRS.state.auth.status !== "sample_preview") {
+          clearRenderedAppDom();
+          const finalError = authEvent.error || pendingAuthError || null;
+          pendingAuthError = null;
+          SRS.state.auth = {
+            status: "unauthenticated",
+            user: null,
+            firebaseConfigured: SRS.firebase.isReady(),
+            error: finalError
+          };
+          updateAuthChrome();
+        }
+      }
+    });
+  }
+
+  async function init() {
     document.querySelectorAll(".nav-link").forEach((link) => {
       link.addEventListener("click", (e) => {
         e.preventDefault();
@@ -623,19 +1261,148 @@
     });
 
     document.getElementById("topbar-refresh-btn")?.addEventListener("click", () => {
-      if (!SRS.state.station.thingspeak.channelId.trim()) {
-        navigateTo("settings");
-        showToast("Configure your ThingSpeak Channel ID to sync live data.");
+      if (!isAuthenticated()) {
+        showToast("Offline Sample Preview only. Sign in with Firebase to sync Live ThingSpeak.");
         return;
       }
-      SRS.thingspeak.saveConfig({
-        channelId: SRS.state.station.thingspeak.channelId,
-        readKey: SRS.state.station.thingspeak.readKey,
-        useLive: true,
-        sampleIntervalSec: SRS.state.station.sampleIntervalSec
-      });
+      if (!SRS.state.station.thingspeak.channelId.trim()) {
+        if (isAdmin()) {
+          navigateTo("settings");
+          showToast("Configure your ThingSpeak Channel ID in Settings to sync live data.");
+        } else {
+          showToast("ThingSpeak Channel ID is not configured yet. Contact an Admin.");
+        }
+        return;
+      }
       startAutoRefresh();
       syncThingSpeak(true);
+    });
+
+    document.getElementById("sign-out-btn")?.addEventListener("click", async () => {
+      pendingAuthError = null;
+      clearFirestoreListeners();
+      stopAutoRefresh();
+      lastSyncedChannelKey = "";
+      lastTsData = null;
+      SRS.setLiveAlerts([]);
+      SRS.restoreSampleData("sample", null);
+      SRS.restoreSampleUsers();
+      if (typeof SRS.clearSensitiveStationConfig === "function") {
+        SRS.clearSensitiveStationConfig();
+      }
+      clearRenderedAppDom();
+
+      if (isAuthenticated() && SRS.firebase) {
+        try {
+          SRS.state.auth.status = "unauthenticated";
+          await SRS.firebase.signOut();
+          showToast("Signed out.");
+        } catch (err) {
+          showToast(err?.message || "Error signing out.");
+        }
+        return;
+      }
+      SRS.state.auth = {
+        status: "unauthenticated",
+        user: null,
+        firebaseConfigured: Boolean(SRS.firebase && SRS.firebase.isReady()),
+        error: null
+      };
+      updateAuthChrome();
+    });
+
+    document.getElementById("enter-sample-preview-btn")?.addEventListener("click", () => {
+      enterSamplePreviewMode("Entered Offline Sample Telemetry Preview.");
+    });
+
+    document.getElementById("toggle-firebase-config-btn")?.addEventListener("click", () => {
+      const form = document.getElementById("firebase-config-form");
+      if (form) form.classList.toggle("hidden");
+    });
+
+    document.getElementById("fb-paste-json")?.addEventListener("input", (e) => {
+      if (!SRS.firebase) return;
+      try {
+        const parsed = SRS.firebase.parseFirebaseConfigInput(e.target.value);
+        document.getElementById("fb-api-key").value = parsed.apiKey || "";
+        document.getElementById("fb-auth-domain").value = parsed.authDomain || "";
+        document.getElementById("fb-project-id").value = parsed.projectId || "";
+        document.getElementById("fb-app-id").value = parsed.appId || "";
+      } catch (_err) {
+        // Ignore partial input while pasting/typing
+      }
+    });
+
+    document.getElementById("clear-firebase-config-btn")?.addEventListener("click", () => {
+      if (SRS.firebase) SRS.firebase.clearConfig();
+      ["fb-paste-json", "fb-api-key", "fb-auth-domain", "fb-project-id", "fb-app-id"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+      SRS.state.auth.error = null;
+      updateAuthChrome();
+      showToast("Cleared saved Firebase config from browser.");
+    });
+
+    document.getElementById("firebase-config-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!SRS.firebase) return;
+      const candidate = {
+        apiKey: document.getElementById("fb-api-key")?.value.trim(),
+        authDomain: document.getElementById("fb-auth-domain")?.value.trim(),
+        projectId: document.getElementById("fb-project-id")?.value.trim(),
+        appId: document.getElementById("fb-app-id")?.value.trim()
+      };
+      try {
+        const saved = SRS.firebase.saveConfig(candidate);
+        const res = await SRS.firebase.init(saved);
+        if (!res.ready) {
+          throw new Error(res.error || "Unable to initialize Firebase.");
+        }
+        SRS.state.auth.error = null;
+        SRS.state.auth.firebaseConfigured = true;
+        document.getElementById("firebase-config-form")?.classList.add("hidden");
+        wireFirebaseAuthObserver();
+        updateAuthChrome();
+        showToast("Firebase configuration saved and initialized.");
+      } catch (err) {
+        SRS.state.auth.error = err?.message || "Invalid Firebase configuration.";
+        updateAuthChrome();
+      }
+    });
+
+    document.getElementById("login-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!SRS.firebase || !SRS.firebase.isReady()) {
+        SRS.state.auth.error = "Configure your Firebase Web App config before signing in.";
+        document.getElementById("firebase-config-form")?.classList.remove("hidden");
+        updateAuthChrome();
+        return;
+      }
+
+      const email = document.getElementById("login-email")?.value.trim();
+      const password = document.getElementById("login-password")?.value || "";
+      const submitBtn = document.getElementById("login-submit-btn");
+
+      SRS.state.auth.error = null;
+      updateAuthChrome();
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Signing In...";
+      }
+
+      try {
+        await SRS.firebase.signIn(email, password);
+        document.getElementById("login-password").value = "";
+      } catch (err) {
+        SRS.state.auth.error = err?.message || "Sign-in failed. Check your email and password.";
+        updateAuthChrome();
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Sign In with Firebase";
+        }
+      }
     });
 
     document.getElementById("sidebar-open-btn")?.addEventListener("click", openSidebar);
@@ -647,6 +1414,9 @@
     });
 
     global.addEventListener("hashchange", () => {
+      if (SRS.state.auth.status !== "authenticated" && SRS.state.auth.status !== "sample_preview") {
+        return;
+      }
       const hashSection = global.location.hash.replace("#", "");
       if (hashSection && SECTION_META[hashSection]) {
         navigateTo(hashSection, false);
@@ -656,12 +1426,34 @@
     global.addEventListener("pagehide", stopAutoRefresh);
     global.addEventListener("beforeunload", stopAutoRefresh);
 
-    const initialHash = global.location.hash.replace("#", "");
-    navigateTo(SECTION_META[initialHash] ? initialHash : "overview", false);
+    populateFirebaseConfigInputs();
 
-    if (savedConfig && savedConfig.useLive && savedConfig.channelId) {
-      startAutoRefresh();
-      syncThingSpeak(false);
+    if (SRS.firebase) {
+      SRS.state.auth.status = "checking";
+      updateAuthChrome();
+      const initResult = await SRS.firebase.init();
+      if (initResult.ready) {
+        wireFirebaseAuthObserver();
+      } else {
+        SRS.state.auth = {
+          status: "unauthenticated",
+          user: null,
+          firebaseConfigured: false,
+          error: initResult.error || null
+        };
+        if (!initResult.configured) {
+          document.getElementById("firebase-config-form")?.classList.remove("hidden");
+        }
+        updateAuthChrome();
+      }
+    } else {
+      SRS.state.auth = {
+        status: "unauthenticated",
+        user: null,
+        firebaseConfigured: false,
+        error: "Firebase helper module failed to load."
+      };
+      updateAuthChrome();
     }
   }
 

@@ -11,28 +11,27 @@
       .replace(/"/g, "&quot;");
   }
 
-  /**
-   * Renders a responsive multi-series grouped bar chart in SVG for historical recycling counts.
-   */
-  SRS.renderHistoricalChart = function (containerId, dataset) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
+  function drawHistoricalSvg(container, dataset) {
     if (!dataset || dataset.length === 0) {
       container.innerHTML = `
-        <div style="padding:56px 16px; text-align:center; color:var(--text-muted); font-size:13px;">
+        <div style="padding:36px 16px; text-align:center; color:var(--text-muted); font-size:13px;">
           No completed 2-minute cycles yet. A cycle will appear here once its 2-minute counting period finishes.
         </div>
       `;
+      container._srsRenderedSize = null;
       return;
     }
 
     const isDense = dataset.length > 10;
-    const width = 680;
-    const height = isDense ? 290 : 270;
-    const pad = { top: 20, right: 20, bottom: isDense ? 54 : 38, left: 46 };
+    const measuredW = container.clientWidth || 680;
+    const measuredH = container.clientHeight || (isDense ? 300 : 290);
+    const width = Math.max(320, Math.round(measuredW));
+    const height = Math.max(isDense ? 270 : 250, Math.round(measuredH));
+    container._srsRenderedSize = { width, height };
+
+    const pad = { top: 18, right: 16, bottom: isDense ? 54 : 32, left: 44 };
     const plotW = width - pad.left - pad.right;
-    const plotH = height - pad.top - pad.bottom;
+    const plotH = Math.max(120, height - pad.top - pad.bottom);
 
     const rawMax = Math.max(
       0,
@@ -58,7 +57,7 @@
     const groupW = plotW / dataset.length;
     const gap = isDense ? 1.5 : 4;
     const maxBarW = (groupW * 0.78 - gap * 2) / 3;
-    const barW = Math.min(18, Math.max(3, maxBarW));
+    const barW = Math.min(20, Math.max(3, maxBarW));
     const groupInnerW = barW * 3 + gap * 2;
 
     let barsHtml = "";
@@ -123,19 +122,44 @@
         `;
       } else {
         barsHtml += `
-          <text x="${labelX.toFixed(1)}" y="${height - 12}" text-anchor="middle" font-size="11" font-weight="600" fill="${hasData ? "#475569" : "#94a3b8"}">${escapeHtml(d.label)}</text>
+          <text x="${labelX.toFixed(1)}" y="${height - 8}" text-anchor="middle" font-size="11" font-weight="600" fill="${hasData ? "#475569" : "#94a3b8"}">${escapeHtml(d.label)}</text>
         `;
       }
     });
 
     container.innerHTML = `
-      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Historical recycling counts chart">
+      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Historical recycling counts chart">
         ${gridLines}
         ${barsHtml}
       </svg>
     `;
 
     SRS.bindChartTooltips(container);
+  }
+
+  /**
+   * Renders a responsive multi-series grouped bar chart in SVG for historical recycling counts.
+   */
+  SRS.renderHistoricalChart = function (containerId, dataset) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    container._srsDataset = dataset;
+    drawHistoricalSvg(container, dataset);
+
+    if (!container._srsResizeObserver && typeof ResizeObserver !== "undefined") {
+      container._srsResizeObserver = new ResizeObserver(() => {
+        if (!container.isConnected) return;
+        const prev = container._srsRenderedSize;
+        const nextW = Math.max(320, Math.round(container.clientWidth || 0));
+        const isDense = (container._srsDataset || []).length > 10;
+        const nextH = Math.max(isDense ? 270 : 250, Math.round(container.clientHeight || 0));
+        if (!prev || Math.abs(prev.width - nextW) > 2 || Math.abs(prev.height - nextH) > 2) {
+          drawHistoricalSvg(container, container._srsDataset);
+        }
+      });
+      container._srsResizeObserver.observe(container);
+    }
   };
 
   /**

@@ -7,7 +7,94 @@
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Authentication Gate (Firebase Email/Password or Offline Sample Preview) -->
+  <section id="auth-gate" class="auth-gate" aria-label="Dashboard Sign In">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5" />
+            <path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12" />
+            <path d="m14 16-3 3 3 3" />
+            <path d="M8.293 13.596 7.196 9.5 3.1 10.598" />
+            <path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843" />
+            <path d="m13.378 9.633 4.096 1.098 1.097-4.096" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="auth-title">Smart Recycling Station</h1>
+          <p class="auth-subtitle">BIW33803 · UTHM Campus · SDG 11 Target 11.6</p>
+        </div>
+      </div>
+
+      <div id="auth-checking-box" class="auth-status-box hidden">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Checking Firebase session...</span>
+      </div>
+
+      <div id="auth-error-box" class="status-banner status-banner-error hidden" role="alert"></div>
+
+      <form id="login-form" class="auth-form">
+        <div class="form-field">
+          <label class="form-label" for="login-email">Email Address</label>
+          <input id="login-email" class="input" type="email" autocomplete="email" placeholder="admin@uthm.edu.my" required />
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="login-password">Password</label>
+          <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+        </div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;">Sign In with Firebase</button>
+      </form>
+
+      <div class="auth-config-section">
+        <div class="auth-config-header">
+          <span id="firebase-config-status" class="badge badge-amber">Firebase Config Required</span>
+          <button id="toggle-firebase-config-btn" type="button" class="btn btn-secondary btn-sm">Configure Firebase</button>
+        </div>
+
+        <form id="firebase-config-form" class="auth-config-form hidden">
+          <p class="form-hint">Enter your Firebase Web App config (saved in this browser only, never committed to GitHub).</p>
+          <div class="form-field">
+            <label class="form-label" for="fb-paste-json">Quick Paste JSON (optional)</label>
+            <textarea id="fb-paste-json" class="input" rows="2" placeholder='Paste firebaseConfig fields or JSON snippet...'></textarea>
+          </div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label class="form-label" for="fb-api-key">API Key</label>
+              <input id="fb-api-key" class="input" type="password" autocomplete="off" placeholder="AIza..." required />
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="fb-auth-domain">Auth Domain</label>
+              <input id="fb-auth-domain" class="input" type="text" placeholder="project.firebaseapp.com" required />
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="fb-project-id">Project ID</label>
+              <input id="fb-project-id" class="input" type="text" placeholder="smart-recycling-station-iot" required />
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="fb-app-id">App ID</label>
+              <input id="fb-app-id" class="input" type="text" placeholder="1:...:web:..." required />
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button id="clear-firebase-config-btn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+            <button type="submit" class="btn btn-soft btn-sm">Save Firebase Config</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="auth-divider"><span>or</span></div>
+
+      <button id="enter-sample-preview-btn" type="button" class="btn btn-secondary" style="width:100%;">
+        Preview Offline Sample Telemetry (No Login)
+      </button>
+      <p class="form-hint" style="text-align:center; margin-top:8px;">
+        Sample preview uses demo data only. Admin &amp; Staff login is required for Firestore and Live ThingSpeak access.
+      </p>
+    </div>
+  </section>
+
+  <div id="app-shell" class="app-shell hidden">
     <!-- Mobile Sidebar Backdrop -->
     <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
@@ -26,7 +113,7 @@
         </div>
         <div class="brand-text">
           <span class="brand-title">Smart Recycling</span>
-          <span class="brand-subtitle">IoT Station Monitor</span>
+          <span class="brand-subtitle">BIW33803 · SDG 11.6</span>
         </div>
         <button id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Close navigation menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -75,7 +162,7 @@
           <span id="nav-alert-badge" class="nav-badge">3</span>
         </a>
 
-        <a href="#user-management" class="nav-link" data-section="user-management">
+        <a href="#user-management" class="nav-link" data-section="user-management" data-admin-only="true">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
             <circle cx="9" cy="7" r="4" />
@@ -85,7 +172,7 @@
           <span>User Management</span>
         </a>
 
-        <a href="#settings" class="nav-link" data-section="settings">
+        <a href="#settings" class="nav-link" data-section="settings" data-admin-only="true">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
@@ -95,6 +182,17 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div class="user-session-card">
+          <div class="user-session-top">
+            <div class="user-session-info">
+              <span id="sidebar-user-name" class="user-session-name">Offline Preview</span>
+              <span id="sidebar-user-email" class="user-session-email">Sample Mode</span>
+            </div>
+            <span id="sidebar-user-role" class="badge badge-slate">Viewer</span>
+          </div>
+          <button id="sign-out-btn" class="btn btn-secondary btn-sm" style="width:100%;">Sign In</button>
+        </div>
+
         <div class="hardware-pill">
           <div class="hardware-pill-header">
             <span class="status-dot pulse-green"></span>
@@ -119,7 +217,7 @@
           </button>
           <div>
             <h1 id="page-title" class="page-title">Overview</h1>
-            <p id="page-subtitle" class="page-subtitle">Smart Recycling Station · Faculty Engineering Block</p>
+            <p id="page-subtitle" class="page-subtitle">Smart Recycling Station · UTHM Campus · SDG 11.6</p>
           </div>
         </div>
 
@@ -175,7 +273,13 @@
     </div>
   </div>
 
+  <!-- Firebase v10 Compat SDK (App, Auth, Firestore) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+
   <script src="js/data.js" defer></script>
+  <script src="js/firebase.js" defer></script>
   <script src="js/thingspeak.js" defer></script>
   <script src="js/charts.js" defer></script>
   <script src="js/views.js" defer></script>

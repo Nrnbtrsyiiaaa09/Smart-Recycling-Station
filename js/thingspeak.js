@@ -2,7 +2,6 @@
   "use strict";
 
   const SRS = (global.SRS = global.SRS || {});
-  const STORAGE_KEY = "srs_thingspeak_config";
   const channelFeedStore = new Map();
 
   function parseNumericField(raw, fallback = null) {
@@ -152,8 +151,22 @@
 
       if (currentEntries.length > 0) {
         const prev = currentEntries[currentEntries.length - 1];
+        const prevTs = Date.parse(prev.created_at);
+        const currTs = Date.parse(feed.created_at);
+        const cycleStartTs = Date.parse(currentEntries[0].created_at);
+        const gapSincePrevMs =
+          Number.isFinite(prevTs) && Number.isFinite(currTs) ? currTs - prevTs : 0;
+        const elapsedFromCycleStartMs =
+          Number.isFinite(cycleStartTs) && Number.isFinite(currTs) ? currTs - cycleStartTs : 0;
+
         const isCounterReset = f1 < prev.f1 || f2 < prev.f2 || f3 < prev.f3;
-        if (isCounterReset) {
+        const isCycleBoundary =
+          isCounterReset ||
+          gapSincePrevMs >= 120000 ||
+          elapsedFromCycleStartMs >= 135000 ||
+          (currentEntries.length >= 6 && elapsedFromCycleStartMs >= 115000);
+
+        if (isCycleBoundary) {
           completedCycles.push(finalizeCycle(currentEntries, completedCycles.length + 1, true));
           currentEntries = [];
         }
@@ -241,46 +254,6 @@
   }
 
   SRS.thingspeak = {
-    loadConfig: function () {
-      try {
-        const raw = global.localStorage.getItem(STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        return {
-          channelId: String(parsed.channelId || "").trim(),
-          readKey: String(parsed.readKey || "").trim(),
-          useLive: Boolean(parsed.useLive),
-          sampleIntervalSec: Number(parsed.sampleIntervalSec) || 15
-        };
-      } catch (_err) {
-        return null;
-      }
-    },
-
-    saveConfig: function (config) {
-      try {
-        global.localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            channelId: String(config.channelId || "").trim(),
-            readKey: String(config.readKey || "").trim(),
-            useLive: Boolean(config.useLive),
-            sampleIntervalSec: Number(config.sampleIntervalSec) || 15
-          })
-        );
-      } catch (_err) {
-        // Ignore storage quota or private browsing errors
-      }
-    },
-
-    clearConfig: function () {
-      try {
-        global.localStorage.removeItem(STORAGE_KEY);
-      } catch (_err) {
-        // Ignore storage errors
-      }
-    },
-
     fetchChannelData: async function ({ channelId, readKey, days = 30, results = 8000 }) {
       const cleanId = String(channelId || "").trim();
       if (!cleanId) {
@@ -361,6 +334,15 @@
       const hourlyActivity = buildHourlyActivity(allFeeds);
       const recentActivity = buildRecentActivity(allFeeds);
 
+      const normalizedFeeds = allFeeds.map((feed) => ({
+        entry_id: feed.entry_id,
+        created_at: feed.created_at,
+        field1: Math.max(0, Math.round(parseNumericField(feed.field1, 0))),
+        field2: Math.max(0, Math.round(parseNumericField(feed.field2, 0))),
+        field3: Math.max(0, Math.round(parseNumericField(feed.field3, 0))),
+        field4Status: formatInductiveStatus(feed.field4)
+      }));
+
       return {
         channelId: resolvedChannelId,
         channelName: payload.channel && payload.channel.name ? payload.channel.name : `Channel #${cleanId}`,
@@ -369,6 +351,7 @@
         latestFormattedTime: formatShortTime(latest.created_at),
         totalEntriesFetched: allFeeds.length,
         latestFields,
+        feeds: normalizedFeeds,
         cycles,
         hourlyActivity,
         recentActivity

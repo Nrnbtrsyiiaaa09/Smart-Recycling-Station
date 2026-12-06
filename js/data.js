@@ -10,6 +10,13 @@
     userSearch: "",
     userRoleFilter: "all",
 
+    auth: {
+      status: "checking", // "checking" | "authenticated" | "unauthenticated" | "sample_preview"
+      user: null,
+      firebaseConfigured: false,
+      error: null
+    },
+
     telemetry: {
       mode: "sample", // "sample" | "live" | "fallback"
       connectionStatus: "sample", // "sample" | "connected" | "updating" | "error"
@@ -21,6 +28,7 @@
       lastSuccessfulUpdateAt: null,
       latestEntryId: null,
       channelName: null,
+      rawFeeds: [],
       inductiveSensorStatus: {
         raw: "",
         label: "Sample Standby",
@@ -39,20 +47,20 @@
 
     station: {
       name: "Smart Recycling Station — Unit 01",
-      location: "Faculty of Electrical Engineering, Ground Lobby",
+      location: "UTHM Campus · Faculty Block Lobby",
       controller: "WeMos D1 R2 ESP8266",
-      firmware: "v1.4.2-demo",
+      firmware: "v1.4.2",
       wifiRssi: "-58 dBm",
       uptime: "6d 14h 22m",
-      sampleIntervalSec: 15,
+      sampleIntervalSec: 20,
       thingspeak: {
         channelId: "",
         readKey: "",
         status: "Sample Telemetry Mode"
       },
       thresholds: {
-        warningFill: 75,
-        criticalFill: 90
+        warningCount: 6,
+        criticalCount: 10
       }
     },
 
@@ -62,10 +70,9 @@
         name: "Bin 1 – Metal",
         description: "Aluminium cans, tin containers & ferrous/non-ferrous metals",
         count: 428,
-        capacityItems: 650,
-        fillPercent: 64,
-        estimatedKg: 18.4,
-        lastEmptied: "Yesterday, 5:30 PM",
+        sampleTarget: 650,
+        cycleTarget: 10,
+        lastUpdatedLabel: "Sample Demo",
         color: "#0d9488",
         badgeClass: "badge-teal",
         sensors: ["M18 Inductive Sensor", "FC-51 IR #1"]
@@ -75,10 +82,9 @@
         name: "Bin 2 – Other Recyclables",
         description: "Clean PET plastic bottles, paperboard & glass bottles",
         count: 586,
-        capacityItems: 750,
-        fillPercent: 78,
-        estimatedKg: 24.1,
-        lastEmptied: "Yesterday, 5:30 PM",
+        sampleTarget: 750,
+        cycleTarget: 10,
+        lastUpdatedLabel: "Sample Demo",
         color: "#16a34a",
         badgeClass: "badge-green",
         sensors: ["FC-51 IR #2"]
@@ -88,10 +94,9 @@
         name: "Bin 3 – General Waste",
         description: "Non-recyclable food wrappers, tissues & residual waste",
         count: 312,
-        capacityItems: 740,
-        fillPercent: 42,
-        estimatedKg: 14.8,
-        lastEmptied: "Today, 8:15 AM",
+        sampleTarget: 740,
+        cycleTarget: 10,
+        lastUpdatedLabel: "Sample Demo",
         color: "#64748b",
         badgeClass: "badge-slate",
         sensors: ["FC-51 IR #3"]
@@ -115,8 +120,8 @@
         model: "FC-51 Infrared Obstacle",
         pin: "D1 (GPIO5)",
         assignedBin: "Bin 1 – Metal",
-        role: "Entry & high-level fill detection",
-        reading: "Clear (LOW)",
+        role: "Object insertion counter (IR beam)",
+        reading: "Sample Count: 428",
         health: "Healthy"
       },
       {
@@ -125,9 +130,9 @@
         model: "FC-51 Infrared Obstacle",
         pin: "D2 (GPIO4)",
         assignedBin: "Bin 2 – Other Recyclables",
-        role: "Entry & high-level fill detection",
-        reading: "Near Threshold (78%)",
-        health: "Warning"
+        role: "Object insertion counter (IR beam)",
+        reading: "Sample Count: 586",
+        health: "Healthy"
       },
       {
         id: "S-IR3",
@@ -135,8 +140,8 @@
         model: "FC-51 Infrared Obstacle",
         pin: "D6 (GPIO12)",
         assignedBin: "Bin 3 – General Waste",
-        role: "Entry & high-level fill detection",
-        reading: "Clear (LOW)",
+        role: "Object insertion counter (IR beam)",
+        reading: "Sample Count: 312",
         health: "Healthy"
       }
     ],
@@ -217,94 +222,90 @@
       }
     ],
 
-    alerts: [
+    liveAlerts: [],
+
+    sampleAlerts: [
       {
         id: "ALT-01",
+        source: "sample",
         severity: "warning",
-        title: "Other Recyclables Bin Approaching Capacity (78%)",
-        message: "FC-51 IR #2 detected fill level above the 75% warning threshold. Schedule collection soon.",
-        source: "FC-51 IR #2 · Other Recyclables",
-        time: "12 mins ago",
+        title: "Other Recyclables Bin Above Warning Count (8 items)",
+        message: "FC-51 IR #2 sample count reached 8 items in the active cycle (above 6-item warning threshold).",
+        binName: "Bin 2 – Other Recyclables",
+        timestamp: "Sample · 12 mins ago",
         acknowledged: false,
         resolved: false
       },
       {
         id: "ALT-02",
+        source: "sample",
         severity: "critical",
-        title: "Metal Bin Lid Cycle Jam Cleared (Sample Log)",
-        message: "Temporary IR beam obstruction on FC-51 IR #1 lasted 4.2s before auto-clearing.",
-        source: "FC-51 IR #1 · Metal Recyclables",
-        time: "2 hours ago",
+        title: "Metal Bin Critical Count Sample (11 items)",
+        message: "Sample demonstration log: Bin 1 – Metal exceeded 10 items per 2-minute cycle.",
+        binName: "Bin 1 – Metal",
+        timestamp: "Sample · 2 hours ago",
         acknowledged: true,
         resolved: false
       },
       {
         id: "ALT-03",
+        source: "sample",
         severity: "info",
-        title: "WeMos D1 R2 ESP8266 Heartbeat Verified",
-        message: "Controller diagnostics healthy in demo mode. ThingSpeak cloud sync is paused until API setup.",
-        source: "WeMos D1 R2 · GPIO14/D1/D2/D6",
-        time: "4 hours ago",
+        title: "WeMos D1 R2 ESP8266 Sample Heartbeat",
+        message: "Controller diagnostics simulated in offline sample preview mode.",
+        binName: "WeMos D1 R2 · GPIO14/D1/D2/D6",
+        timestamp: "Sample · 4 hours ago",
         acknowledged: true,
         resolved: false
       },
       {
         id: "ALT-04",
+        source: "sample",
         severity: "info",
-        title: "General Waste Bin Emptied",
-        message: "FC-51 IR #3 baseline reset after morning campus collection.",
-        source: "Maintenance Crew",
-        time: "Today, 8:15 AM",
+        title: "General Waste Cycle Reset (Sample)",
+        message: "Sample baseline reset log after scheduled campus collection.",
+        binName: "Bin 3 – General Waste",
+        timestamp: "Sample · Today, 8:15 AM",
         acknowledged: true,
         resolved: true
       }
     ],
 
+    alerts: [],
+
     users: [
       {
         id: "USR-01",
-        name: "Aiman Hakim",
-        email: "aiman.hakim@student.uitm.edu.my",
-        role: "Admin",
-        assignedUnit: "Unit 01 · Engineering Lobby",
-        lastActive: "Online (Preview)",
-        status: "Active"
+        uid: "USR-01",
+        name: "Khairul Anuar",
+        email: "admin.station@uthm.edu.my",
+        role: "admin",
+        department: "UTHM BIW33803 Team",
+        lastActive: "Sample Preview",
+        status: "active",
+        initials: "KA"
       },
       {
         id: "USR-02",
-        name: "Dr. Nurul Huda",
-        email: "nurul.huda@uitm.edu.my",
-        role: "Supervisor",
-        assignedUnit: "All Campus Units",
-        lastActive: "1 hour ago",
-        status: "Active"
+        uid: "USR-02",
+        name: "Farah Izzati",
+        email: "staff.ops@uthm.edu.my",
+        role: "staff",
+        department: "UTHM Campus Facilities",
+        lastActive: "Sample Preview",
+        status: "active",
+        initials: "FI"
       },
       {
         id: "USR-03",
-        name: "Farah Izzati",
-        email: "farah.izzati@student.uitm.edu.my",
-        role: "Operator",
-        assignedUnit: "Unit 01 · Engineering Lobby",
-        lastActive: "3 hours ago",
-        status: "Active"
-      },
-      {
-        id: "USR-04",
+        uid: "USR-03",
         name: "Encik Razak",
-        email: "razak.facilities@uitm.edu.my",
-        role: "Maintenance",
-        assignedUnit: "Faculty Block Collection",
-        lastActive: "Today, 8:15 AM",
-        status: "Active"
-      },
-      {
-        id: "USR-05",
-        name: "Daniel Lim",
-        email: "daniel.lim@student.uitm.edu.my",
-        role: "Viewer",
-        assignedUnit: "Unit 01 · Engineering Lobby",
-        lastActive: "2 days ago",
-        status: "Inactive"
+        email: "razak.collection@uthm.edu.my",
+        role: "staff",
+        department: "Campus Waste Collection",
+        lastActive: "Sample Preview",
+        status: "active",
+        initials: "ER"
       }
     ]
   };
@@ -319,16 +320,74 @@
     history7c: clone(SRS.state.history7c),
     history30c: clone(SRS.state.history30c),
     hourlyActivity: clone(SRS.state.hourlyActivity),
-    recentActivity: clone(SRS.state.recentActivity)
+    recentActivity: clone(SRS.state.recentActivity),
+    sampleUsers: clone(SRS.state.users)
   };
 
-  SRS.restoreSampleData = function (mode = "sample", errorMessage = null) {
+  SRS.state.alerts = SRS.state.sampleAlerts;
+
+  SRS.getVisibleAlerts = function () {
+    return SRS.state.auth.status === "authenticated"
+      ? SRS.state.liveAlerts
+      : SRS.state.sampleAlerts;
+  };
+
+  SRS.syncVisibleAlerts = function () {
+    SRS.state.alerts = SRS.getVisibleAlerts();
+  };
+
+  SRS.setLiveAlerts = function (alerts) {
+    SRS.state.liveAlerts = Array.isArray(alerts) ? alerts : [];
+    SRS.syncVisibleAlerts();
+  };
+
+  SRS.restoreSampleUsers = function () {
+    SRS.state.users = clone(SRS.sampleSnapshot.sampleUsers);
+  };
+
+  SRS.applySettingsFromFirestore = function (cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    if (cfg.stationName) SRS.state.station.name = cfg.stationName;
+    if (cfg.location) SRS.state.station.location = cfg.location;
+    if (cfg.controller) SRS.state.station.controller = cfg.controller;
+    if (cfg.sampleIntervalSec) SRS.state.station.sampleIntervalSec = cfg.sampleIntervalSec;
+    if (cfg.thingspeak) {
+      SRS.state.station.thingspeak.channelId = cfg.thingspeak.channelId || "";
+      SRS.state.station.thingspeak.readKey = cfg.thingspeak.readKey || "";
+    }
+    if (cfg.thresholds) {
+      const warn = Number(cfg.thresholds.warningCount) || 6;
+      const crit = Number(cfg.thresholds.criticalCount) || 10;
+      SRS.state.station.thresholds.warningCount = warn;
+      SRS.state.station.thresholds.criticalCount = crit > warn ? crit : warn + 1;
+      SRS.state.bins.forEach((b) => {
+        b.cycleTarget = SRS.state.station.thresholds.criticalCount;
+      });
+    }
+  };
+
+  SRS.clearSensitiveStationConfig = function () {
+    SRS.state.station.thingspeak.channelId = "";
+    SRS.state.station.thingspeak.readKey = "";
+    SRS.state.station.thingspeak.status = "Sample Telemetry Mode";
+    SRS.state.station.thresholds.warningCount = 6;
+    SRS.state.station.thresholds.criticalCount = 10;
+    SRS.state.bins.forEach((b) => {
+      b.cycleTarget = 10;
+    });
+  };
+
+  SRS.restoreSampleData = function (mode = "sample", errorMessage = null, options = {}) {
     SRS.state.bins = clone(SRS.sampleSnapshot.bins);
     SRS.state.sensors = clone(SRS.sampleSnapshot.sensors);
     SRS.state.history7c = clone(SRS.sampleSnapshot.history7c);
     SRS.state.history30c = clone(SRS.sampleSnapshot.history30c);
     SRS.state.hourlyActivity = clone(SRS.sampleSnapshot.hourlyActivity);
     SRS.state.recentActivity = clone(SRS.sampleSnapshot.recentActivity);
+
+    if (mode !== "fallback" && !options.preserveCredentials) {
+      SRS.clearSensitiveStationConfig();
+    }
 
     SRS.state.telemetry.mode = mode;
     SRS.state.telemetry.connectionStatus = mode === "fallback" ? "error" : "sample";
@@ -339,6 +398,7 @@
     SRS.state.telemetry.lastSuccessfulUpdateAt = null;
     SRS.state.telemetry.latestEntryId = null;
     SRS.state.telemetry.channelName = null;
+    SRS.state.telemetry.rawFeeds = [];
     SRS.state.telemetry.inductiveSensorStatus = {
       raw: "0",
       isDetected: false,
@@ -366,21 +426,18 @@
 
     if (bin1Card) {
       bin1Card.count = f.bin1Count;
-      bin1Card.fillPercent = null;
-      bin1Card.estimatedKg = null;
-      bin1Card.lastEmptied = `Entry #${tsData.latestEntryId}`;
+      bin1Card.cycleTarget = SRS.state.station.thresholds.criticalCount;
+      bin1Card.lastUpdatedLabel = `Entry #${tsData.latestEntryId}`;
     }
     if (bin2Card) {
       bin2Card.count = f.bin2Count;
-      bin2Card.fillPercent = null;
-      bin2Card.estimatedKg = null;
-      bin2Card.lastEmptied = `Entry #${tsData.latestEntryId}`;
+      bin2Card.cycleTarget = SRS.state.station.thresholds.criticalCount;
+      bin2Card.lastUpdatedLabel = `Entry #${tsData.latestEntryId}`;
     }
     if (bin3Card) {
       bin3Card.count = f.bin3Count;
-      bin3Card.fillPercent = null;
-      bin3Card.estimatedKg = null;
-      bin3Card.lastEmptied = `Entry #${tsData.latestEntryId}`;
+      bin3Card.cycleTarget = SRS.state.station.thresholds.criticalCount;
+      bin3Card.lastUpdatedLabel = `Entry #${tsData.latestEntryId}`;
     }
 
     const sensorMap = {
@@ -430,6 +487,7 @@
     });
     SRS.state.telemetry.latestEntryId = tsData.latestEntryId;
     SRS.state.telemetry.channelName = tsData.channelName;
+    SRS.state.telemetry.rawFeeds = tsData.feeds || [];
     SRS.state.telemetry.inductiveSensorStatus = f.inductiveSensorStatus;
     SRS.state.station.thingspeak.status = `Connected (#${tsData.channelId})`;
   };
@@ -439,6 +497,7 @@
     const bin2 = SRS.state.bins[1];
     const bin3 = SRS.state.bins[2];
     const telemetry = SRS.state.telemetry;
+    const thresholds = SRS.state.station.thresholds || { warningCount: 6, criticalCount: 10 };
 
     const metalCount = bin1 ? bin1.count : 0;
     const otherCount = bin2 ? bin2.count : 0;
@@ -447,7 +506,37 @@
     const recyclableItems = metalCount + otherCount;
     const recyclingRate =
       totalItems > 0 ? ((recyclableItems / totalItems) * 100).toFixed(1) : "0";
-    const activeAlerts = SRS.state.alerts.filter((a) => !a.resolved).length;
+
+    const visibleAlerts = SRS.getVisibleAlerts();
+    const activeAlerts = visibleAlerts.filter((a) => !a.resolved).length;
+
+    const attentionBins = SRS.state.bins
+      .map((bin) => {
+        if (bin.count >= thresholds.criticalCount) {
+          return { ...bin, severity: "critical", threshold: thresholds.criticalCount };
+        }
+        if (bin.count >= thresholds.warningCount) {
+          return { ...bin, severity: "warning", threshold: thresholds.warningCount };
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    // SDG 11.6 diversion metrics across completed + active cycles in live mode
+    const allCycles = SRS.state.cycles.allCycles || [];
+    const sdgMetalTotal = telemetry.hasLiveData && allCycles.length > 0
+      ? allCycles.reduce((acc, c) => acc + (c.metal || 0), 0)
+      : metalCount;
+    const sdgOtherTotal = telemetry.hasLiveData && allCycles.length > 0
+      ? allCycles.reduce((acc, c) => acc + (c.other || 0), 0)
+      : otherCount;
+    const sdgGeneralTotal = telemetry.hasLiveData && allCycles.length > 0
+      ? allCycles.reduce((acc, c) => acc + (c.general || 0), 0)
+      : generalCount;
+    const sdgRecyclableTotal = sdgMetalTotal + sdgOtherTotal;
+    const sdgTotalRecorded = sdgRecyclableTotal + sdgGeneralTotal;
+    const sdgDiversionRate =
+      sdgTotalRecorded > 0 ? ((sdgRecyclableTotal / sdgTotalRecorded) * 100).toFixed(1) : "0.0";
 
     return {
       totalItems,
@@ -457,6 +546,17 @@
       recyclableItems,
       recyclingRate,
       activeAlerts,
+      attentionBins,
+      thresholds,
+      sdg: {
+        metalTotal: sdgMetalTotal,
+        otherTotal: sdgOtherTotal,
+        generalTotal: sdgGeneralTotal,
+        recyclableTotal: sdgRecyclableTotal,
+        totalRecorded: sdgTotalRecorded,
+        diversionRate: sdgDiversionRate,
+        cycleCount: telemetry.hasLiveData ? allCycles.length : 0
+      },
       inductiveSensorStatus: telemetry.inductiveSensorStatus
     };
   };

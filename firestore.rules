@@ -1,0 +1,120 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasActiveProfile() {
+      return isSignedIn()
+        && exists(userDocPath())
+        && get(userDocPath()).data.status == "active";
+    }
+
+    function isAdmin() {
+      return hasActiveProfile()
+        && get(userDocPath()).data.role == "admin";
+    }
+
+    function isStaff() {
+      return hasActiveProfile()
+        && get(userDocPath()).data.role == "staff";
+    }
+
+    function isStaffOrAdmin() {
+      return isAdmin() || isStaff();
+    }
+
+    function isValidUserPayload(data) {
+      return data.keys().hasAll(["name", "email", "role", "status"])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 160
+        && data.role in ["admin", "staff"]
+        && data.status in ["active", "inactive"];
+    }
+
+    match /users/{uid} {
+      // Signed-in users may read their own profile; Admins may read all profiles
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidUserPayload(request.resource.data);
+
+      // Admins may manage users, but cannot elevate or deactivate their own session
+      allow update: if isAdmin()
+        && isValidUserPayload(request.resource.data)
+        && (
+          request.auth.uid != uid
+          || (
+            request.resource.data.role == resource.data.role
+            && request.resource.data.status == resource.data.status
+          )
+        );
+
+      // Admins cannot delete their own user profile
+      allow delete: if isAdmin() && request.auth.uid != uid;
+    }
+
+    function hasValidSettings(data) {
+      return data.thresholds is map
+        && data.thresholds.warningCount is number
+        && data.thresholds.criticalCount is number
+        && data.thresholds.warningCount >= 1
+        && data.thresholds.criticalCount > data.thresholds.warningCount;
+    }
+
+    match /settings/station {
+      // Active Staff and Admins read ThingSpeak channel/threshold settings
+      allow read: if isStaffOrAdmin();
+      allow create, update: if isAdmin() && hasValidSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    function hasValidAlert(data) {
+      return data.severity in ["warning", "critical", "info"]
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.message is string && data.message.size() <= 500
+        && data.acknowledged is bool
+        && data.resolved is bool;
+    }
+
+    match /alerts/{alertId} {
+      allow read: if isStaffOrAdmin();
+
+      // Live alerts created during ThingSpeak sync must begin unacknowledged & unresolved
+      allow create: if isStaffOrAdmin()
+        && hasValidAlert(request.resource.data)
+        && request.resource.data.acknowledged == false
+        && request.resource.data.resolved == false;
+
+      // Staff may only acknowledge or resolve alerts; Admins have full update control
+      allow update: if hasValidAlert(request.resource.data) && (
+        isAdmin()
+        || (
+          isStaff()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "acknowledged",
+            "acknowledgedBy",
+            "acknowledgedAt",
+            "resolved",
+            "resolvedBy",
+            "resolvedAt",
+            "updatedAt"
+          ])
+        )
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // Deny access to all unspecified collections and documents by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

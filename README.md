@@ -1,82 +1,63 @@
 # Smart Recycling Station — IoT Monitoring Dashboard
 
-A responsive web-based IoT monitoring dashboard built for a university **Smart Recycling Station** project. The system tracks waste sorting across three separate compartments using a **WeMos D1 R2 ESP8266** microcontroller, infrared and inductive sensors, and **ThingSpeak** cloud telemetry, with a built-in **Sample Telemetry** fallback mode for offline demos.
+A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Target 11.6)** at **UTHM Campus**. The system tracks waste sorting across three compartments using a **WeMos D1 R2 ESP8266** microcontroller, **FC-51 IR** and **M18 Inductive** sensors, **ThingSpeak** cloud telemetry, and **Firebase Authentication + Cloud Firestore** for role-based access, station configuration, and live threshold alert management.
 
 ---
 
 ## Project Objectives
 
-- Monitor real-time waste collection across three separate bins: **Metal**, **Other Recyclables**, and **General Waste**.
-- Visualize 2-minute hardware counting cycles, inductive metal detection events, and historical cycle-by-cycle performance.
-- Provide an intuitive, responsive green-and-white web dashboard suitable for campus demonstrations, supervision, and future backend/database expansion.
-- Maintain clean separation between frontend UI code and private ThingSpeak/hardware credentials.
+- Monitor real-time item insertions across three separate compartments: **Bin 1 – Metal**, **Bin 2 – Other Recyclables**, and **Bin 3 – General Waste**.
+- Visualize 2-minute hardware counting cycles, inductive metal detection events, historical cycle-by-cycle performance, and **SDG 11 Target 11.6** campus recyclable diversion metrics (count-based, without misleading weight or fill-percentage estimates).
+- Trigger and persist live count-based threshold alerts (**Warning: 6 items**, **Critical: 10 items** per 2-minute cycle, configurable by Admins).
+- Enforce role-based access (`Admin` and `Staff`) with Firebase Authentication and Cloud Firestore Security Rules while keeping an isolated **Offline Sample Telemetry Preview** for demonstrations.
 
 ---
 
 ## System Features
 
-- **Live ThingSpeak Polling (Every 20 Seconds)**: Automatically retrieves Fields 1–4 from the ThingSpeak Channel Read API with overlap protection (`isRequestInFlight`) and clear status indicators (`Connected`, `Updating`, `Connection Error`, `Sample Telemetry`).
-- **2-Minute Counting Cycle Detection**: Detects counter resets between 2-minute firmware cycles, displays the live **Current 2-Minute Cycle** progress bar (`uploads / 6`), and archives completed cycle totals before reset.
-- **2-Minute Cycle Analytics & Comparisons**: View completed cycle history with `7 Cycles` and `30 Cycles` filters, cycle-by-cycle bar comparisons, waste composition donut chart, and peak disposal hours.
-- **Outage Retention & Sample Telemetry Fallback**: If ThingSpeak is temporarily unreachable during a live session, the dashboard retains the last successfully retrieved readings and retries automatically every 20 seconds; offline or unconfigured sessions fall back cleanly to Sample Telemetry.
-- **Responsive Layout**: Fixed left sidebar on desktop and collapsible slide-out navigation drawer on tablet and mobile devices.
-- **Zero-Build Architecture**: Runs directly in any modern browser using pure HTML, CSS, and modular JavaScript with dependency-free SVG charts.
+- **Firebase Authentication & Real-Time Session Monitoring**: Email/password login verified against `users/{uid}` in Firestore (`status == "active"`, `role` in `["admin", "staff"]`), with real-time `onSnapshot` monitoring that immediately ends sessions if an account is disabled or removed.
+- **Role-Based Access Control (RBAC)**:
+  - **Admin**: Full access to all 6 dashboard views, manages users (`users/{uid}`), configures station parameters, ThingSpeak channel settings, and thresholds (`settings/station`), and manages/deletes alerts.
+  - **Staff**: Access to `Overview`, `Bin Monitoring`, `Analytics`, and `Alerts`; reads station settings (`settings/station`), records new live threshold alerts, and acknowledges/resolves alerts (`alerts/{alertId}`) with audit attribution.
+- **Live ThingSpeak Polling (Every 20 Seconds)**: Retrieves Fields 1–4 (`days=30&results=8000` with `entry_id` deduplication) and evaluates count-based thresholds on every sync.
+- **2-Minute Counting Cycle Analytics**: Detects both counter resets and timestamp/duration cycle boundaries cleanly, displays live cycle upload progress (`uploads / 6`), and renders responsive SVG bar, donut, and hourly charts (`js/charts.js`).
+- **Offline Sample Telemetry Preview**: Strictly isolated from Firestore and Live ThingSpeak; clears any prior session's ThingSpeak credentials before entering preview mode.
 
 ---
 
-## Hardware Components
+## Hardware & ThingSpeak Field Mapping
 
-| Component | Qty | Role in System |
+| ThingSpeak Field | Dashboard Compartment | Sensor / Role |
 |---|---|---|
-| **WeMos D1 R2 (ESP8266)** | 1 | Main Wi-Fi microcontroller reading sensors, managing 2-minute counting cycles, and uploading telemetry to ThingSpeak every 20 seconds |
-| **FC-51 IR Sensor** | 3 | Object/entry detection across the three waste bins (`D1 / GPIO5`, `D2 / GPIO4`, `D6 / GPIO12`) |
-| **M18 Inductive Proximity Sensor** | 1 | Metallic vs. non-metallic object classification on Bin 1 (`D5 / GPIO14`) |
+| **Field 1** | `Bin 1 – Metal` | M18 Inductive (`D5 / GPIO14`) + FC-51 IR #1 (`D1 / GPIO5`) item count |
+| **Field 2** | `Bin 2 – Other Recyclables` | FC-51 IR #2 (`D2 / GPIO4`) item count |
+| **Field 3** | `Bin 3 – General Waste` | FC-51 IR #3 (`D6 / GPIO12`) item count |
+| **Field 4** | `M18 Inductive Sensor` | Metal detection status (`1` = `Metal Detected`, `0` = `Standby (No Metal)`) |
 
 ---
 
-## Software & Technologies Used
+## Firebase Authentication & Cloud Firestore Architecture
 
-- **Frontend**: HTML5, CSS3 (Custom Properties, CSS Grid, Flexbox), Vanilla ES6 JavaScript
-- **Data Visualization**: Custom responsive SVG grouped bar, donut, and hourly bar charts (`js/charts.js`) with interactive hover tooltips
-- **IoT Cloud Platform**: [ThingSpeak](https://thingspeak.com/) Channel Read API (`feeds.json`)
-- **Client Storage**: Browser `localStorage` for storing ThingSpeak Channel ID and Read API Key locally without hardcoding secrets in source code
+### Firestore Collections
 
----
+1. **`users/{uid}`**
+   - Stores authorized dashboard users (`name`, `email`, `role` [`"admin"` | `"staff"`], `status` [`"active"` | `"inactive"`], `department`, `initials`, `createdAt`, `updatedAt`, `createdBy`).
+   - Admins can create accounts (using a secondary Firebase app instance so the Admin remains signed in) and update other users' role/status, but cannot demote, deactivate, or delete themselves.
+2. **`settings/station`**
+   - Stores shared station metadata (`stationName`, `location`, `sampleIntervalSec`), ThingSpeak configuration (`thingspeak: { channelId, readKey }`), and count thresholds (`thresholds: { warningCount, criticalCount }`).
+   - Readable by active Admin and Staff sessions; writable only by Admins (`criticalCount > warningCount >= 1`).
+3. **`alerts/{alertId}`**
+   - Stores live threshold breach records using deterministic IDs (`cycle-{cycleNumber}-{binId}-{severity}`).
+   - Readable and creatable (starting `acknowledged: false, resolved: false`) by active Admin and Staff; Staff updates are restricted to acknowledgement/resolution fields (`acknowledged`, `acknowledgedBy`, `acknowledgedAt`, `resolved`, `resolvedBy`, `resolvedAt`, `updatedAt`); deletion is Admin-only.
 
-## ThingSpeak Integration
+### Security & Configuration Setup
 
-The dashboard retrieves **Fields 1–4** from ThingSpeak (`days=30&results=8000` with `entry_id` deduplication):
-
-| ThingSpeak Field | Dashboard Name | Description |
-|---|---|---|
-| **Field 1** | `Bin 1 – Metal` | Cumulative metal item count within the current 2-minute cycle |
-| **Field 2** | `Bin 2 – Other Recyclables` | Cumulative non-metal recyclables count within the current 2-minute cycle |
-| **Field 3** | `Bin 3 – General Waste` | Cumulative general waste count within the current 2-minute cycle |
-| **Field 4** | `M18 Inductive Sensor` | Inductive detection status (`1` = `Metal Detected`, `0` = `Standby (No Metal)`) |
-
-### Calculated Metrics
-
-- **Total Items Collected** (current cycle): `Bin 1 + Bin 2 + Bin 3`
-- **Recycling Rate**: `(Bin 1 + Bin 2) / Total Items × 100` (displays `0%` when `Total Items` is `0`)
-- **Completed Cycles**: Whenever any bin counter drops below the previous ThingSpeak reading, a cycle reset is detected and the previous cycle's final cumulative counts are saved into historical cycle analytics.
-
-### Configuring Channel ID & Read API Key Safely
-
-- **No API keys or Channel IDs are hardcoded in the repository.**
-- Open **Settings** in the dashboard sidebar and enter your **Channel ID** and **Read API Key** (leave the Read API Key blank if your ThingSpeak channel is public).
-- Settings are saved only in your browser's `localStorage` (`srs_thingspeak_config`).
-- **Security Tip for Collaborators**: Never commit your ThingSpeak **Write API Key**, Wi-Fi SSID, or Wi-Fi password when adding ESP8266 firmware files—keep them in an untracked `secrets.h` file (already ignored by `.gitignore`). For production deployments with private ThingSpeak channels, route Read API requests through a backend proxy with environment variables (`.env`).
-
----
-
-## Dashboard Modules
-
-1. **Overview** — 5 KPI cards (`Total Items Collected`, `Bin 1 – Metal`, `Bin 2 – Other Recyclables`, `Bin 3 – General Waste`, `Recycling Rate`), **2-Minute Cycle Analytics** chart (`7 Cycles` / `30 Cycles`), **Recent Activity** feed, **Current 2-Minute Cycle** progress card, and **IoT Node & Cloud Summary**.
-2. **Bin Monitoring** — Individual compartment cards for all three bins, controller/sensor GPIO diagnostics table, and presentation demo simulator controls (for Sample mode).
-3. **Analytics** — Completed cycle metrics, **Cycle-by-Cycle Comparison** chart, **Waste Composition Share** donut chart, **Peak Disposal Hours** chart, **Completed Cycles History** table, and CSV export.
-4. **Alerts** — Filterable notifications feed (`All`, `Critical`, `Warning`, `Info`, `Resolved`) with `Acknowledge` and `Mark Resolved` actions.
-5. **User Management** — Searchable and role-filterable team/operator directory preview (authentication is not implemented in this frontend prototype).
-6. **Settings** — Station profile, ThingSpeak Channel ID & Read API Key configuration, `Save & Fetch ThingSpeak` / `Use Sample Telemetry` mode switch, and alert fill thresholds.
+- **No credentials committed to GitHub**: Neither Firebase Web App config keys nor ThingSpeak API keys are hardcoded in the repository.
+- **Runtime Firebase Web App Config**: On the Sign-In screen, click **Configure Firebase**, paste your Firebase Web App config object/JSON, and click **Save Firebase Config** (saved only in your browser's `localStorage` under `srs_firebase_app_config`).
+- **Firestore Security Rules (`firestore.rules`)**:
+  - The repository includes [firestore.rules](firestore.rules) matching the exact collection paths and RBAC checks used by `js/firebase.js`.
+  - **Important:** Before production use, open **Firebase Console → Firestore Database → Rules**, verify the published rules match `firestore.rules`, and publish them manually. Also ensure self-service sign-ups are restricted or monitored in **Firebase Console → Authentication → Settings**.
+- **Security Note on Static Hosting**: Because this GitHub Pages site polls ThingSpeak directly from the browser, authenticated Staff sessions must read `settings/station` (including `thingspeak.readKey`). For stricter isolation of private ThingSpeak keys, route ThingSpeak reads through a backend proxy / Cloud Function.
 
 ---
 
@@ -84,52 +65,46 @@ The dashboard retrieves **Fields 1–4** from ThingSpeak (`days=30&results=8000`
 
 ```text
 Smart-Recycling-Station/
-├── index.html          # App shell, left sidebar navigation, topbar, modal & toast containers
+├── index.html          # Auth gate, responsive app shell, sidebar & Firebase v10 compat SDK tags
 ├── css/
 │   └── styles.css      # Green, white & light-grey design tokens and responsive layout rules
 ├── js/
-│   ├── data.js         # State management, Sample Telemetry fallback, and live data application
+│   ├── data.js         # State management, SDG 11.6 & count metrics, sample telemetry isolation
+│   ├── firebase.js     # Firebase Auth, real-time users/{uid} check, Firestore CRUD & listeners
 │   ├── thingspeak.js   # ThingSpeak Channel Read API client, deduplication & 2-min cycle analysis
-│   ├── charts.js       # Dependency-free SVG chart renderers and hover tooltips
-│   ├── views.js        # HTML template renderers for all 6 dashboard sections
-│   └── app.js          # Hash routing, 20-second polling controller, and UI event handlers
+│   ├── charts.js       # Dependency-free responsive SVG charts with ResizeObserver & tooltips
+│   ├── views.js        # HTML template renderers and RBAC views for all 6 sections
+│   └── app.js          # Auth flow, role guards, 20s polling, live alert generation & UI handlers
+├── firestore.rules     # Reference Cloud Firestore Security Rules for Admin/Staff RBAC
 ├── .gitattributes      # Git line-ending configuration
 ├── .gitignore          # Excludes secrets, .env, firmware secret headers, OS & editor files
-└── README.md           # Project documentation
+├── .nojekyll           # Disables Jekyll processing on GitHub Pages
+└── README.md           # Project setup, architecture, and deployment documentation
 ```
 
 ---
 
-## Running the Dashboard Locally
+## Running Locally
 
-Because this project uses vanilla HTML, CSS, and JavaScript with no build tools required, you can run it locally in seconds:
-
-### Option 1: Python Built-in HTTP Server (Recommended)
+Because this project uses vanilla HTML, CSS, and JavaScript with no build step:
 
 ```bash
 cd Smart-Recycling-Station
 python -m http.server 8080 --bind 127.0.0.1
 ```
 
-Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) in your browser.
-
-### Option 2: VS Code Live Server
-
-1. Open the `Smart-Recycling-Station` folder in VS Code.
-2. Right-click `index.html` and choose **Open with Live Server**.
-
-### Option 3: Direct File Open
-
-You can also double-click `index.html` directly in your file explorer (`file://`)—the dashboard avoids ES module CORS restrictions and runs in **Sample Telemetry** mode immediately. (To fetch live ThingSpeak data, serving via `http://127.0.0.1:8080` is recommended.)
+Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) in your browser:
+1. Click **Configure Firebase**, paste your Firebase Web App config, and sign in with an **Admin** or **Staff** account—or click **Preview Offline Sample Telemetry (No Login)** for an isolated offline demo.
+2. When signed in as Admin, open **Settings** to configure ThingSpeak and item count thresholds (`settings/station`), and **User Management** to manage `Admin` and `Staff` accounts.
 
 ---
 
 ## Deploying to GitHub Pages
 
-1. Commit and push your local changes (including `index.html`, `css/`, `js/`, `.nojekyll`, and `README.md`) to your GitHub repository.
-2. In your GitHub repository, open **Settings → Pages**.
-3. Under **Build and deployment**, set **Source** to **Deploy from a branch**, select your main branch (e.g. `main`) and folder **`/ (root)`**, then click **Save**.
-4. Once published, open the live URL (`https://<your-username>.github.io/Smart-Recycling-Station/`).
-5. Because API keys are not hardcoded in the repository, each visitor initially sees **Sample Telemetry** mode. To view live hardware readings online, open **Settings** in the dashboard sidebar and enter your **Channel ID** (and **Read API Key** if the channel is private), then click **Save & Fetch ThingSpeak**.
+1. Commit and push your changes (including `index.html`, `css/`, `js/`, `firestore.rules`, `.nojekyll`, and `README.md`) to your GitHub repository.
+2. Open **Settings → Pages** in your GitHub repository, set **Source** to **Deploy from a branch**, select `main` and `/ (root)`, and click **Save**.
+3. Open your published URL (`https://<your-username>.github.io/Smart-Recycling-Station/`).
+4. In Firebase Console (**Authentication → Settings → Authorized domains**), add `<your-username>.github.io` so Firebase Auth logins succeed from your GitHub Pages domain.
+5. Each visitor configures the public Firebase Web App config once in their browser (or you may supply a non-secret public web config object in deployment) and signs in with their assigned Admin/Staff credentials.
 
-> **Note on Private Repositories:** Standard **GitHub Free** accounts only support GitHub Pages on **public** repositories. Publishing GitHub Pages from a **private** repository requires **GitHub Pro** (included free for students via the **GitHub Student Developer Pack**), **GitHub Team**, or **GitHub Enterprise**.
+> **Note on Private Repositories:** Publishing GitHub Pages from a **private** repository requires **GitHub Pro** (available free for students via the **GitHub Student Developer Pack**), **GitHub Team**, or **GitHub Enterprise**.

@@ -1,0 +1,36 @@
+{
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      ".firebaserc",
+      "firestore.rules",
+      "README.md",
+      ".gitignore",
+      ".gitattributes",
+      ".nojekyll",
+      ".env",
+      ".env.*",
+      ".git/**",
+      "**/.git/**",
+      ".firebase/**",
+      "**/.firebase/**",
+      ".*/**",
+      "**/.*/*",
+      "**/.*",
+      "**/*.local",
+      "**/*.bak",
+      "**/*.log",
+      "**/node_modules/**",
+      "build/**",
+      ".pio/**",
+      ".vscode/**",
+      ".idea/**",
+      "js/config.local.js",
+      "secrets.h",
+      "arduino_secrets.h",
+      "**/secrets.h",
+      "**/arduino_secrets.h"
+    ]
+  }
+}

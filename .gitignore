@@ -31,3 +31,8 @@ desktop.ini
 .vscode/
 .idea/
 *.log
+
+# Firebase Hosting & CLI Cache
+.firebase/
+firebase-debug.log*
+firestore-debug.log*

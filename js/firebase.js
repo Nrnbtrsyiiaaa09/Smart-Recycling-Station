@@ -26,6 +26,7 @@
   let auth = null;
   let db = null;
   let activeConfig = null;
+  let configSource = "none"; // "manual" | "hosting" | "none"
   let authUnsubscribe = null;
 
   function computeInitials(name, email) {
@@ -137,24 +138,80 @@
     return a.apiKey === b.apiKey && a.projectId === b.projectId && a.appId === b.appId;
   }
 
+  function isFirebaseHostingHost() {
+    const loc = window.location;
+    if (!loc || loc.protocol === "file:") return false;
+    const host = String(loc.hostname || "").toLowerCase();
+    const port = String(loc.port || "");
+    return (
+      host.endsWith(".web.app") ||
+      host.endsWith(".firebaseapp.com") ||
+      ((host === "localhost" || host === "127.0.0.1") && port === "5000") ||
+      Boolean(window.SRS_USE_HOSTING_INIT)
+    );
+  }
+
+  async function fetchHostingConfig() {
+    if (typeof window.fetch !== "function" || !isFirebaseHostingHost()) {
+      return null;
+    }
+    try {
+      const response = await window.fetch("/__/firebase/init.json", { cache: "no-store" });
+      if (!response.ok) return null;
+      const json = await response.json();
+      return parseFirebaseConfigInput(json);
+    } catch (_err) {
+      return null;
+    }
+  }
+
   async function init(configOverride) {
     if (!isSdkLoaded()) {
+      configSource = "none";
       return {
         configured: false,
         ready: false,
+        source: "none",
         error: "Firebase SDK scripts did not load. Check internet connection or preview offline sample telemetry."
       };
     }
 
     let cfg = null;
+    let detectedSource = "none";
     try {
-      cfg = configOverride ? parseFirebaseConfigInput(configOverride) : getStoredConfig();
+      if (configOverride) {
+        cfg = parseFirebaseConfigInput(configOverride);
+        detectedSource = "manual";
+      } else {
+        const stored = getStoredConfig();
+        if (stored) {
+          cfg = stored;
+          detectedSource = "manual";
+        } else {
+          const hostingCfg = await fetchHostingConfig();
+          if (hostingCfg) {
+            cfg = hostingCfg;
+            detectedSource = "hosting";
+          }
+        }
+      }
     } catch (err) {
-      return { configured: false, ready: false, error: err.message };
+      configSource = "none";
+      return { configured: false, ready: false, source: "none", error: err.message };
     }
 
     if (!cfg) {
-      return { configured: false, ready: false, error: null };
+      const preInitialized = window.firebase.apps.find((a) => a.name === "[DEFAULT]");
+      if (preInitialized && preInitialized.options && preInitialized.options.projectId) {
+        primaryApp = preInitialized;
+        auth = primaryApp.auth();
+        db = primaryApp.firestore();
+        activeConfig = preInitialized.options;
+        configSource = "hosting";
+        return { configured: true, ready: true, config: activeConfig, source: "hosting" };
+      }
+      configSource = "none";
+      return { configured: false, ready: false, source: "none", error: null };
     }
 
     try {
@@ -173,12 +230,15 @@
       auth = primaryApp.auth();
       db = primaryApp.firestore();
       activeConfig = cfg;
+      configSource = detectedSource;
 
-      return { configured: true, ready: true, config: cfg };
+      return { configured: true, ready: true, config: cfg, source: detectedSource };
     } catch (err) {
+      configSource = "none";
       return {
         configured: true,
         ready: false,
+        source: "none",
         error: err && err.message ? err.message : "Unable to initialize Firebase."
       };
     }
@@ -186,6 +246,10 @@
 
   function isReady() {
     return Boolean(primaryApp && auth && db);
+  }
+
+  function getConfigSource() {
+    return configSource;
   }
 
   function normalizeUserProfile(uid, data, fallbackEmail) {
@@ -584,6 +648,7 @@
     clearConfig,
     isSdkLoaded,
     isReady,
+    getConfigSource,
     init,
     observeAuthState,
     subscribeCurrentUserProfile,

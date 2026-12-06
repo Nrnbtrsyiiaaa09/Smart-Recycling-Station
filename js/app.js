@@ -174,7 +174,10 @@
 
     if (configBadge) {
       const ready = Boolean(SRS.firebase && SRS.firebase.isReady());
-      configBadge.textContent = ready ? "Firebase Ready" : "Firebase Config Required";
+      const src = ready && SRS.firebase.getConfigSource ? SRS.firebase.getConfigSource() : "none";
+      configBadge.textContent = ready
+        ? (src === "hosting" ? "Firebase Ready (Hosting)" : "Firebase Ready")
+        : "Firebase Config Required";
       configBadge.className = "badge " + (ready ? "badge-green" : "badge-amber");
     }
 

@@ -57,7 +57,7 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 - **Firestore Security Rules (`firestore.rules`)**:
   - The repository includes [firestore.rules](firestore.rules) matching the exact collection paths and RBAC checks used by `js/firebase.js`.
   - **Important:** Before production use, open **Firebase Console → Firestore Database → Rules**, verify the published rules match `firestore.rules`, and publish them manually. Also ensure self-service sign-ups are restricted or monitored in **Firebase Console → Authentication → Settings**.
-- **Security Note on Static Hosting**: Because this GitHub Pages site polls ThingSpeak directly from the browser, authenticated Staff sessions must read `settings/station` (including `thingspeak.readKey`). For stricter isolation of private ThingSpeak keys, route ThingSpeak reads through a backend proxy / Cloud Function.
+- **Security Note on Static Hosting**: Because this Firebase Hosting static site polls ThingSpeak directly from the browser, authenticated Staff sessions must read `settings/station` (including `thingspeak.readKey`). For stricter isolation of private ThingSpeak keys, route ThingSpeak reads through a backend proxy / Cloud Function.
 
 ---
 
@@ -76,9 +76,10 @@ Smart-Recycling-Station/
 │   ├── views.js        # HTML template renderers and RBAC views for all 6 sections
 │   └── app.js          # Auth flow, role guards, 20s polling, live alert generation & UI handlers
 ├── firestore.rules     # Reference Cloud Firestore Security Rules for Admin/Staff RBAC
+├── firebase.json       # Firebase Hosting config (public root & strict ignore exclusions)
+├── .firebaserc         # Firebase project alias (smart-recycling-station-iot)
 ├── .gitattributes      # Git line-ending configuration
-├── .gitignore          # Excludes secrets, .env, firmware secret headers, OS & editor files
-├── .nojekyll           # Disables Jekyll processing on GitHub Pages
+├── .gitignore          # Excludes secrets, .env, .firebase/, firmware headers & editor files
 └── README.md           # Project setup, architecture, and deployment documentation
 ```
 
@@ -99,12 +100,24 @@ Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) in your browser:
 
 ---
 
-## Deploying to GitHub Pages
+## Deploying to Firebase Hosting
 
-1. Commit and push your changes (including `index.html`, `css/`, `js/`, `firestore.rules`, `.nojekyll`, and `README.md`) to your GitHub repository.
-2. Open **Settings → Pages** in your GitHub repository, set **Source** to **Deploy from a branch**, select `main` and `/ (root)`, and click **Save**.
-3. Open your published URL (`https://<your-username>.github.io/Smart-Recycling-Station/`).
-4. In Firebase Console (**Authentication → Settings → Authorized domains**), add `<your-username>.github.io` so Firebase Auth logins succeed from your GitHub Pages domain.
-5. Each visitor configures the public Firebase Web App config once in their browser (or you may supply a non-secret public web config object in deployment) and signs in with their assigned Admin/Staff credentials.
+This project is deployed using **Firebase Hosting** (Firebase project ID: `smart-recycling-station-iot`), **not** GitHub Pages.
 
-> **Note on Private Repositories:** Publishing GitHub Pages from a **private** repository requires **GitHub Pro** (available free for students via the **GitHub Student Developer Pack**), **GitHub Team**, or **GitHub Enterprise**.
+- **Live Dashboard URL:** [https://smart-recycling-station-iot.web.app](https://smart-recycling-station-iot.web.app)
+- **Team Access:** Group members and campus staff can open the live URL directly in any browser without downloading the project and sign in using their assigned **Admin** or **Staff** accounts (managed by an Admin under **User Management**). On Firebase Hosting, the dashboard auto-initializes Firebase via `/__/firebase/init.json` while keeping manual Firebase configuration for local development.
+- **Public File Hygiene:** [firebase.json](firebase.json) configures `"public": "."` with a strict `"ignore"` list so `firestore.rules`, `README.md`, `.git`, `.gitignore`, `.firebaserc`, `firebase.json`, `node_modules`, and local config files are excluded from public Hosting deployment.
+
+### Deployment Commands
+
+Run the following commands from the `Smart-Recycling-Station` folder (using `firebase.cmd` on Windows when PowerShell script execution blocks `.ps1` wrappers):
+
+```cmd
+firebase.cmd login
+firebase.cmd use smart-recycling-station-iot
+firebase.cmd deploy --only hosting
+```
+
+After deploying:
+1. Verify in **Firebase Console → Authentication → Settings → Authorized domains** that `smart-recycling-station-iot.web.app` (and `smart-recycling-station-iot.firebaseapp.com`) is authorized.
+2. Verify in **Firebase Console → Firestore Database → Rules** that your published rules match [firestore.rules](firestore.rules).

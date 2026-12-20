@@ -11,7 +11,7 @@
   <section id="auth-gate" class="auth-gate" aria-label="Dashboard Sign In">
     <div class="auth-card">
       <div class="auth-brand">
-        <div class="brand-logo" aria-hidden="true">
+        <div class="brand-logo auth-logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5" />
             <path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12" />
@@ -21,32 +21,13 @@
             <path d="m13.378 9.633 4.096 1.098 1.097-4.096" />
           </svg>
         </div>
-        <div>
+        <div class="auth-brand-text">
           <h1 class="auth-title">Smart Recycling Station</h1>
-          <p class="auth-subtitle">BIW33803 · UTHM Campus · SDG 11 Target 11.6</p>
+          <p class="auth-subtitle">BIW33803 · UTHM · SDG 11 Target 11.6</p>
         </div>
       </div>
 
-      <div id="auth-checking-box" class="auth-status-box hidden">
-        <span class="spinner" aria-hidden="true"></span>
-        <span>Checking Firebase session...</span>
-      </div>
-
-      <div id="auth-error-box" class="status-banner status-banner-error hidden" role="alert"></div>
-
-      <form id="login-form" class="auth-form">
-        <div class="form-field">
-          <label class="form-label" for="login-email">Email Address</label>
-          <input id="login-email" class="input" type="email" autocomplete="email" placeholder="admin@uthm.edu.my" required />
-        </div>
-        <div class="form-field">
-          <label class="form-label" for="login-password">Password</label>
-          <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
-        </div>
-        <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;">Sign In with Firebase</button>
-      </form>
-
-      <div class="auth-config-section">
+      <div id="auth-config-section" class="auth-config-section">
         <div class="auth-config-header">
           <span id="firebase-config-status" class="badge badge-amber">Firebase Config Required</span>
           <button id="toggle-firebase-config-btn" type="button" class="btn btn-secondary btn-sm">Configure Firebase</button>
@@ -83,14 +64,35 @@
         </form>
       </div>
 
+      <div id="auth-checking-box" class="auth-status-box hidden">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Checking Firebase session...</span>
+      </div>
+
+      <div id="auth-error-box" class="status-banner status-banner-error hidden" role="alert"></div>
+
+      <form id="login-form" class="auth-form">
+        <div class="form-field">
+          <label class="form-label" for="login-email">Email Address</label>
+          <input id="login-email" class="input" type="email" autocomplete="email" placeholder="admin@uthm.edu.my" required />
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="login-password">Password</label>
+          <input id="login-password" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+        </div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary auth-submit-btn">Sign In with Firebase</button>
+      </form>
+
       <div class="auth-divider"><span>or</span></div>
 
-      <button id="enter-sample-preview-btn" type="button" class="btn btn-secondary" style="width:100%;">
-        Preview Offline Sample Telemetry (No Login)
-      </button>
-      <p class="form-hint" style="text-align:center; margin-top:8px;">
-        Sample preview uses demo data only. Admin &amp; Staff login is required for Firestore and Live ThingSpeak access.
-      </p>
+      <div class="auth-preview-block">
+        <button id="enter-sample-preview-btn" type="button" class="btn btn-secondary auth-preview-btn">
+          Preview Offline Sample Telemetry (No Login)
+        </button>
+        <p class="form-hint auth-preview-note">
+          Sample preview displays demonstration data only. Sign in as Admin or Staff for live ThingSpeak &amp; Firestore access.
+        </p>
+      </div>
     </div>
   </section>
 

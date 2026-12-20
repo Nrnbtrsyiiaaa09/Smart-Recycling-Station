@@ -6,6 +6,7 @@
   SRS.state = {
     activeSection: "overview",
     chartRange: "7c",
+    rawChartWindow: "30f",
     alertFilter: "all",
     userSearch: "",
     userRoleFilter: "all",
@@ -25,6 +26,8 @@
       isLoading: false,
       error: null,
       lastSyncedAt: null,
+      latestCreatedAt: null,
+      lastApiPollAt: null,
       lastSuccessfulUpdateAt: null,
       latestEntryId: null,
       channelName: null,
@@ -73,8 +76,8 @@
         sampleTarget: 650,
         cycleTarget: 10,
         lastUpdatedLabel: "Sample Demo",
-        color: "#0d9488",
-        badgeClass: "badge-teal",
+        color: "#2786C7",
+        badgeClass: "badge-blue",
         sensors: ["M18 Inductive Sensor", "FC-51 IR #1"]
       },
       {
@@ -85,7 +88,7 @@
         sampleTarget: 750,
         cycleTarget: 10,
         lastUpdatedLabel: "Sample Demo",
-        color: "#16a34a",
+        color: "#168747",
         badgeClass: "badge-green",
         sensors: ["FC-51 IR #2"]
       },
@@ -97,8 +100,8 @@
         sampleTarget: 740,
         cycleTarget: 10,
         lastUpdatedLabel: "Sample Demo",
-        color: "#64748b",
-        badgeClass: "badge-slate",
+        color: "#87939D",
+        badgeClass: "badge-grey",
         sensors: ["FC-51 IR #3"]
       }
     ],
@@ -395,6 +398,8 @@
     SRS.state.telemetry.isLoading = false;
     SRS.state.telemetry.error = errorMessage;
     SRS.state.telemetry.lastSyncedAt = null;
+    SRS.state.telemetry.latestCreatedAt = null;
+    SRS.state.telemetry.lastApiPollAt = null;
     SRS.state.telemetry.lastSuccessfulUpdateAt = null;
     SRS.state.telemetry.latestEntryId = null;
     SRS.state.telemetry.channelName = null;
@@ -479,17 +484,87 @@
     SRS.state.telemetry.hasLiveData = true;
     SRS.state.telemetry.isLoading = false;
     SRS.state.telemetry.error = null;
-    SRS.state.telemetry.lastSyncedAt = tsData.latestFormattedTime;
-    SRS.state.telemetry.lastSuccessfulUpdateAt = new Date().toLocaleTimeString([], {
+    const pollTime = new Date().toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit"
     });
+    SRS.state.telemetry.lastSyncedAt = tsData.latestFormattedTime;
+    SRS.state.telemetry.latestCreatedAt = tsData.latestCreatedAt || null;
+    SRS.state.telemetry.lastApiPollAt = pollTime;
+    SRS.state.telemetry.lastSuccessfulUpdateAt = pollTime;
     SRS.state.telemetry.latestEntryId = tsData.latestEntryId;
     SRS.state.telemetry.channelName = tsData.channelName;
     SRS.state.telemetry.rawFeeds = tsData.feeds || [];
     SRS.state.telemetry.inductiveSensorStatus = f.inductiveSensorStatus;
     SRS.state.station.thingspeak.status = `Connected (#${tsData.channelId})`;
+  };
+
+  SRS.formatDurationAgo = function (ageMs) {
+    if (!Number.isFinite(ageMs) || ageMs < 0) return "Just now";
+    const totalSec = Math.floor(ageMs / 1000);
+    if (totalSec < 60) return `${totalSec}s ago`;
+    const totalMin = Math.floor(totalSec / 60);
+    if (totalMin < 60) return `${totalMin}m ago`;
+    const totalHours = Math.floor(totalMin / 60);
+    const remMin = totalMin % 60;
+    if (totalHours < 24) return remMin > 0 ? `${totalHours}h ${remMin}m ago` : `${totalHours}h ago`;
+    const days = Math.floor(totalHours / 24);
+    const remHours = totalHours % 24;
+    return remHours > 0 ? `${days}d ${remHours}h ago` : `${days}d ago`;
+  };
+
+  SRS.getTelemetryFreshness = function (latestCreatedAt, nowMs = Date.now()) {
+    if (!latestCreatedAt) {
+      return {
+        status: "unknown",
+        label: "No Live Feed",
+        ageLabel: "—",
+        badgeClass: "badge-grey",
+        isStale: false
+      };
+    }
+
+    const feedMs = Date.parse(latestCreatedAt);
+    if (!Number.isFinite(feedMs)) {
+      return {
+        status: "unknown",
+        label: "Timestamp Unknown",
+        ageLabel: "—",
+        badgeClass: "badge-grey",
+        isStale: true
+      };
+    }
+
+    const ageMs = Math.max(0, nowMs - feedMs);
+    const ageLabel = SRS.formatDurationAgo(ageMs);
+
+    // Hardware uploads every 20s within a 2m cycle; allow 3m buffer for minor drift
+    if (ageMs <= 180000) {
+      return {
+        status: "live",
+        label: `Live (${ageLabel})`,
+        ageLabel,
+        badgeClass: "badge-green",
+        isStale: false
+      };
+    }
+    if (ageMs <= 900000) {
+      return {
+        status: "delayed",
+        label: `Delayed (${ageLabel})`,
+        ageLabel,
+        badgeClass: "badge-amber",
+        isStale: true
+      };
+    }
+    return {
+      status: "stale",
+      label: `Stale (${ageLabel})`,
+      ageLabel,
+      badgeClass: "badge-orange",
+      isStale: true
+    };
   };
 
   SRS.getMetrics = function () {
@@ -522,6 +597,24 @@
       })
       .filter(Boolean);
 
+    const freshness =
+      telemetry.mode === "live"
+        ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
+        : {
+            status: telemetry.connectionStatus === "error" ? "error" : "sample",
+            label: telemetry.connectionStatus === "error" ? "Connection Error" : "Sample Mode",
+            ageLabel: "—",
+            badgeClass: telemetry.connectionStatus === "error" ? "badge-red" : "badge-amber",
+            isStale: false
+          };
+
+    const isConfirmedLive = telemetry.mode === "live" && freshness.status === "live";
+    const isDelayedLive = telemetry.mode === "live" && freshness.status === "delayed";
+    const isStaleLive =
+      telemetry.mode === "live" &&
+      (freshness.status === "stale" || (freshness.status === "unknown" && freshness.isStale));
+    const liveAttentionBins = isConfirmedLive ? attentionBins : [];
+
     // SDG 11.6 diversion metrics across completed + active cycles in live mode
     const allCycles = SRS.state.cycles.allCycles || [];
     const sdgMetalTotal = telemetry.hasLiveData && allCycles.length > 0
@@ -547,6 +640,11 @@
       recyclingRate,
       activeAlerts,
       attentionBins,
+      liveAttentionBins,
+      freshness,
+      isConfirmedLive,
+      isDelayedLive,
+      isStaleLive,
       thresholds,
       sdg: {
         metalTotal: sdgMetalTotal,

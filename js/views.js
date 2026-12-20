@@ -3,50 +3,113 @@
 
   const SRS = (global.SRS = global.SRS || {});
 
-  function getCountTargetStatus(count, warningCount, criticalCount, sampleTarget, isLive) {
-    if (!isLive) {
+  function getCountTargetStatus(count, warningCount, criticalCount, sampleTarget, telemetryState) {
+    if (telemetryState === "sample") {
       const safeTarget = sampleTarget > 0 ? sampleTarget : 10;
-      const barPercent = Math.max(0, Math.min(100, Math.round((count / safeTarget) * 100)));
       if (count >= safeTarget) {
         return {
           label: "Sample Target Met",
-          badge: "badge-teal",
-          bar: "fill-green",
-          barPercent
+          badge: "badge-blue",
+          zone: "sample"
         };
       }
       return {
         label: "Sample Count",
-        badge: "badge-slate",
-        bar: "fill-green",
-        barPercent
+        badge: "badge-grey",
+        zone: "sample"
       };
     }
 
     const crit = criticalCount > 0 ? criticalCount : 10;
     const warn = warningCount > 0 ? warningCount : 6;
-    const barPercent = Math.max(0, Math.min(100, Math.round((count / crit) * 100)));
+    const isOutdated = telemetryState === "delayed" || telemetryState === "stale";
     if (count >= crit) {
       return {
-        label: "Critical Threshold",
-        badge: "badge-red",
-        bar: "fill-red",
-        barPercent
+        label: isOutdated ? "Last Recorded · Critical" : "Critical Threshold",
+        badge: isOutdated ? "badge-orange" : "badge-red",
+        zone: "critical"
       };
     }
     if (count >= warn) {
       return {
-        label: "Warning Threshold",
+        label: isOutdated ? "Last Recorded · Warning" : "Warning Threshold",
         badge: "badge-amber",
-        bar: "fill-amber",
-        barPercent
+        zone: "warning"
       };
     }
     return {
-      label: "Normal Count",
-      badge: "badge-green",
-      bar: "fill-green",
-      barPercent
+      label: isOutdated ? "Last Recorded · Normal" : "Normal Count",
+      badge: isOutdated ? "badge-grey" : "badge-green",
+      zone: "normal"
+    };
+  }
+
+  function getTelemetryUiState(telemetry) {
+    const isLive = telemetry.mode === "live";
+    if (!isLive) {
+      return {
+        isLive: false,
+        state: "sample",
+        isConfirmedLive: false,
+        isDelayed: false,
+        isStale: false,
+        isOutdated: false,
+        freshness: {
+          status: telemetry.connectionStatus === "error" ? "error" : "sample",
+          label: telemetry.connectionStatus === "error" ? "Connection Error" : "Sample Preview",
+          ageLabel: "Sample",
+          badgeClass: telemetry.connectionStatus === "error" ? "badge-red" : "badge-amber",
+          isStale: false
+        },
+        connBadgeClass:
+          telemetry.connectionStatus === "error"
+            ? "badge-red"
+            : telemetry.connectionStatus === "updating"
+              ? "badge-amber"
+              : "badge-amber",
+        connLabel:
+          telemetry.connectionStatus === "error"
+            ? "API Error"
+            : telemetry.connectionStatus === "updating"
+              ? "Updating..."
+              : "Sample Mode"
+      };
+    }
+
+    const freshness = SRS.getTelemetryFreshness
+      ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
+      : { status: "live", label: "Live", ageLabel: "0s ago", badgeClass: "badge-green", isStale: false };
+    const isConfirmedLive = freshness.status === "live";
+    const isDelayed = freshness.status === "delayed";
+    const isStale = freshness.status === "stale" || (freshness.status === "unknown" && freshness.isStale);
+    const isOutdated = !isConfirmedLive;
+
+    let connBadgeClass = "badge-green";
+    let connLabel = "API OK · Live Data";
+    if (telemetry.connectionStatus === "error") {
+      connBadgeClass = "badge-red";
+      connLabel = "API Error";
+    } else if (telemetry.connectionStatus === "updating") {
+      connBadgeClass = "badge-amber";
+      connLabel = "Updating...";
+    } else if (isDelayed) {
+      connBadgeClass = "badge-amber";
+      connLabel = "API OK · Delayed Data";
+    } else if (isStale) {
+      connBadgeClass = "badge-orange";
+      connLabel = "API OK · Stale Data";
+    }
+
+    return {
+      isLive: true,
+      state: isConfirmedLive ? "live" : isDelayed ? "delayed" : "stale",
+      isConfirmedLive,
+      isDelayed,
+      isStale,
+      isOutdated,
+      freshness,
+      connBadgeClass,
+      connLabel
     };
   }
 
@@ -63,9 +126,13 @@
   }
 
   function renderBinBadge(binId) {
-    if (binId === "metal") return { bg: "var(--teal-100)", color: "var(--teal-600)", abbr: "M" };
-    if (binId === "other") return { bg: "var(--green-100)", color: "var(--green-700)", abbr: "R" };
-    return { bg: "var(--slate-100)", color: "var(--slate-600)", abbr: "G" };
+    if (binId === "metal") {
+      return { bg: "var(--blue-100)", color: "var(--blue-600)", abbr: "M", itemCls: "activity-item--metal" };
+    }
+    if (binId === "other") {
+      return { bg: "var(--green-100)", color: "var(--green-600)", abbr: "R", itemCls: "activity-item--other" };
+    }
+    return { bg: "var(--grey-100)", color: "var(--grey-700)", abbr: "G", itemCls: "activity-item--general" };
   }
 
   SRS.renderTelemetryBanner = function () {
@@ -110,24 +177,26 @@
       const m = SRS.getMetrics();
       const { bins, recentActivity, station, chartRange, telemetry, cycles } = SRS.state;
       const esc = SRS.escapeHtml;
-      const isLive = telemetry.mode === "live";
+      const ui = getTelemetryUiState(telemetry);
+      const isLive = ui.isLive;
       const curCycle = isLive ? cycles.currentCycle : null;
+      const freshness = ui.freshness;
 
       const binBarsHtml = bins
         .map((bin) => {
-          const target = isLive ? m.thresholds.criticalCount : bin.sampleTarget;
-          const st = getCountTargetStatus(bin.count, m.thresholds.warningCount, m.thresholds.criticalCount, bin.sampleTarget, isLive);
-          const countLabel = isLive
-            ? `${bin.count} items · Crit ${target} / cycle`
-            : `${bin.count} / ${target} items (Sample)`;
+          const st = getCountTargetStatus(bin.count, m.thresholds.warningCount, m.thresholds.criticalCount, bin.sampleTarget, ui.state);
           return `
-            <div style="display:flex; flex-direction:column; gap:6px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <span style="font-weight:600; font-size:13px;">${esc(bin.name)}</span>
-                <span style="font-size:12px; color:var(--text-secondary); font-weight:600;">${countLabel}</span>
+            <div class="overview-bin-row overview-bin-row--${esc(bin.id)}">
+              <div class="overview-bin-meta">
+                <span class="bin-dot" style="background:${esc(bin.color)};"></span>
+                <div>
+                  <div style="font-weight:700; font-size:13px; color:var(--text-primary);">${esc(bin.name)}</div>
+                  <div style="font-size:11.5px; color:var(--text-muted);">${isLive ? `Warn ${m.thresholds.warningCount} · Crit ${m.thresholds.criticalCount} items` : `Sample target: ${bin.sampleTarget} items`}</div>
+                </div>
               </div>
-              <div class="progress-track">
-                <div class="progress-fill ${st.bar}" style="width:${st.barPercent}%;"></div>
+              <div class="overview-bin-count">
+                <strong style="font-size:15px; color:var(--text-primary);">${bin.count.toLocaleString()} <span style="font-size:11.5px; font-weight:600; color:var(--text-muted);">items</span></strong>
+                <span class="badge ${st.badge}">${st.label}</span>
               </div>
             </div>
           `;
@@ -138,27 +207,52 @@
         .slice(0, 5)
         .map((item) => {
           const iconStyle = renderBinBadge(item.binId);
+          const isMetalEvent = String(item.sensor || "").toLowerCase().includes("metal detected");
           return `
-            <div class="activity-item">
+            <div class="activity-item ${iconStyle.itemCls}">
               <div class="activity-icon" style="background:${iconStyle.bg}; color:${iconStyle.color};">${iconStyle.abbr}</div>
               <div class="activity-content">
-                <div class="activity-title">${esc(item.item)}</div>
-                <div class="activity-meta">${esc(item.binName)} · ${esc(item.sensor)}</div>
+                <div class="activity-row-top">
+                  <div class="activity-title" title="${esc(item.item)}">${esc(item.item)}</div>
+                  <span class="activity-time">${esc(item.time)}</span>
+                </div>
+                <div class="activity-row-bottom">
+                  <span class="activity-meta">${esc(item.binName)} · ${esc(item.sensor)}</span>
+                  ${isMetalEvent ? '<span class="badge badge-blue">Metal Event</span>' : ""}
+                </div>
               </div>
-              <span class="activity-time">${esc(item.time)}</span>
             </div>
           `;
         })
         .join("");
 
+      const connectionBarHtml = `
+        <section class="connection-freshness-bar" aria-label="System Connection and Data Freshness Status">
+          <div class="connection-freshness-meta">
+            <span class="connection-freshness-title">System Connection &amp; Freshness:</span>
+            ${
+              isLive
+                ? `<span>ThingSpeak #${esc(station.thingspeak.channelId)} Reachable${telemetry.lastApiPollAt ? ` (polled ${esc(telemetry.lastApiPollAt)})` : ""}</span>
+                   <span>·</span>
+                   <span>Last Sensor Update: <strong>Entry #${esc(telemetry.latestEntryId)}</strong> (${esc(telemetry.lastSyncedAt || "Unknown")})</span>`
+                : `<span>Sample Telemetry Mode${station.thingspeak.channelId ? ` · Channel #${esc(station.thingspeak.channelId)} configured` : " · Live ThingSpeak not connected"}</span>`
+            }
+          </div>
+          <div class="connection-freshness-badges">
+            <span class="badge ${ui.connBadgeClass}">${esc(ui.connLabel)}</span>
+            ${isLive ? `<span class="badge ${esc(freshness.badgeClass)}">${esc(freshness.label)}</span>` : ""}
+          </div>
+        </section>
+      `;
+
       let actionCalloutHtml = "";
-      if (isLive && m.attentionBins.length > 0) {
-        const hasCrit = m.attentionBins.some((b) => b.severity === "critical");
-        const binSummary = m.attentionBins
+      if (ui.isConfirmedLive && m.liveAttentionBins.length > 0) {
+        const hasCrit = m.liveAttentionBins.some((b) => b.severity === "critical");
+        const binSummary = m.liveAttentionBins
           .map((b) => `${esc(b.name)} (${b.count} items ≥ ${b.severity === "critical" ? "Critical" : "Warning"} ${b.threshold})`)
           .join(" · ");
         actionCalloutHtml = `
-          <div class="${hasCrit ? "status-banner status-banner-error" : "notice-banner"}" role="alert" style="margin-bottom:20px;">
+          <div class="status-banner ${hasCrit ? "status-banner-error" : "status-banner-warning"}" role="alert" style="margin-bottom:20px;">
             <div>
               <strong>Action Required:</strong> ${binSummary}
             </div>
@@ -168,18 +262,42 @@
             </div>
           </div>
         `;
-      } else if (isLive && m.activeAlerts > 0) {
+      } else if (ui.isConfirmedLive && m.activeAlerts > 0) {
         actionCalloutHtml = `
           <div class="notice-banner" style="margin-bottom:20px;">
             <span><strong>${m.activeAlerts} Active Alert(s):</strong> Threshold alerts require staff acknowledgement or resolution.</span>
             <button class="btn btn-secondary btn-sm" data-navigate="alerts">Open Alerts</button>
           </div>
         `;
-      } else if (isLive) {
+      } else if (ui.isConfirmedLive) {
         actionCalloutHtml = `
           <div class="notice-banner" style="margin-bottom:20px;">
             <span><strong>All Bins Normal:</strong> Live counts are below the ${m.thresholds.warningCount}-item warning and ${m.thresholds.criticalCount}-item critical thresholds.</span>
             <span class="badge badge-green">Normal Operation</span>
+          </div>
+        `;
+      } else if (isLive && ui.isDelayed) {
+        actionCalloutHtml = `
+          <div class="status-banner status-banner-warning" role="status" style="margin-bottom:20px;">
+            <div>
+              <strong>Delayed Sensor Readings (${esc(freshness.ageLabel)}):</strong> Latest ThingSpeak entry (#${esc(telemetry.latestEntryId)}, ${esc(telemetry.lastSyncedAt || "Unknown")}) is older than the 3-minute live window. Current physical bin status cannot be confirmed until uploads resume.
+            </div>
+            <div class="filter-group">
+              ${m.activeAlerts > 0 ? `<button class="btn btn-secondary btn-sm" data-navigate="alerts">View Open Alerts (${m.activeAlerts})</button>` : ""}
+              <button class="btn btn-soft btn-sm" data-navigate="analytics">View Analytics</button>
+            </div>
+          </div>
+        `;
+      } else if (isLive && ui.isOutdated) {
+        actionCalloutHtml = `
+          <div class="status-banner status-banner-warning" role="status" style="margin-bottom:20px;">
+            <div>
+              <strong>Outdated Sensor Readings (Stale · ${esc(freshness.ageLabel)}):</strong> ThingSpeak API is reachable, but the latest entry (#${esc(telemetry.latestEntryId)}, ${esc(telemetry.lastSyncedAt || "Unknown")}) is stale. Action Required bin warnings are withheld for outdated data; historical analytics remain available.
+            </div>
+            <div class="filter-group">
+              ${m.activeAlerts > 0 ? `<button class="btn btn-secondary btn-sm" data-navigate="alerts">View Open Alerts (${m.activeAlerts})</button>` : ""}
+              <button class="btn btn-soft btn-sm" data-navigate="analytics">View Analytics</button>
+            </div>
           </div>
         `;
       } else {
@@ -191,10 +309,32 @@
         `;
       }
 
+      const kpiScopeBadge = (fieldNum) => {
+        if (!isLive) return "";
+        if (ui.isConfirmedLive) return `<span class="badge ${fieldNum === 1 ? "badge-blue" : fieldNum === 2 ? "badge-green" : "badge-grey"}">Field ${fieldNum} · Live</span>`;
+        if (ui.isDelayed) return `<span class="badge badge-amber">Field ${fieldNum} · Delayed</span>`;
+        return `<span class="badge badge-orange">Field ${fieldNum} · Last Recorded</span>`;
+      };
+
+      const cycleKpiBadge = !isLive
+        ? '<span class="trend-up">+12.4%</span><span>vs last 7 days</span>'
+        : curCycle
+          ? `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">Cycle #${curCycle.cycleNumber} · ${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Last Recorded"}</span>`
+          : `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${ui.isConfirmedLive ? "Bin 1 + Bin 2 + Bin 3" : "Last Recorded Total"}</span>`;
+
+      const rateKpiBadge = !isLive
+        ? `Sample · ${m.recyclableItems.toLocaleString()} recyclable`
+        : ui.isConfirmedLive
+          ? `Current Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
+          : ui.isDelayed
+            ? `Delayed Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
+            : `Last Recorded · ${m.recyclableItems.toLocaleString()} recyclable`;
+
       return `
+        ${connectionBarHtml}
         ${actionCalloutHtml}
         <section class="kpi-grid" aria-label="Key Recycling Metrics">
-          <article class="kpi-card">
+          <article class="kpi-card kpi-card--total">
             <div class="kpi-top">
               <span class="kpi-label">Total Items Collected</span>
               <div class="kpi-icon kpi-icon-green">
@@ -202,21 +342,21 @@
               </div>
             </div>
             <div class="kpi-value">${m.totalItems.toLocaleString()}</div>
-            <div class="kpi-meta">${curCycle ? `<span class="badge badge-green">Cycle #${curCycle.cycleNumber} · Current</span>` : isLive ? '<span class="badge badge-green">Bin 1 + Bin 2 + Bin 3</span>' : '<span class="trend-up">+12.4%</span><span>vs last 7 days</span>'}</div>
+            <div class="kpi-meta">${cycleKpiBadge}</div>
           </article>
 
-          <article class="kpi-card">
+          <article class="kpi-card kpi-card--metal">
             <div class="kpi-top">
               <span class="kpi-label">Bin 1 – Metal</span>
-              <div class="kpi-icon kpi-icon-teal">
+              <div class="kpi-icon kpi-icon-blue">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
               </div>
             </div>
             <div class="kpi-value">${m.metalCount.toLocaleString()}</div>
-            <div class="kpi-meta"><span class="badge badge-teal">${isLive ? "Field 1 · Live" : "M18 Inductive"}</span></div>
+            <div class="kpi-meta">${isLive ? kpiScopeBadge(1) : '<span class="badge badge-blue">M18 Inductive</span>'}</div>
           </article>
 
-          <article class="kpi-card">
+          <article class="kpi-card kpi-card--other">
             <div class="kpi-top">
               <span class="kpi-label">Bin 2 – Other Recyclables</span>
               <div class="kpi-icon kpi-icon-green">
@@ -224,29 +364,29 @@
               </div>
             </div>
             <div class="kpi-value">${m.otherCount.toLocaleString()}</div>
-            <div class="kpi-meta"><span class="badge badge-green">${isLive ? "Field 2 · Live" : "FC-51 IR #2"}</span></div>
+            <div class="kpi-meta">${isLive ? kpiScopeBadge(2) : '<span class="badge badge-green">FC-51 IR #2</span>'}</div>
           </article>
 
-          <article class="kpi-card">
+          <article class="kpi-card kpi-card--general">
             <div class="kpi-top">
               <span class="kpi-label">Bin 3 – General Waste</span>
-              <div class="kpi-icon kpi-icon-slate">
+              <div class="kpi-icon kpi-icon-grey">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
               </div>
             </div>
             <div class="kpi-value">${m.generalCount.toLocaleString()}</div>
-            <div class="kpi-meta"><span class="badge badge-slate">${isLive ? "Field 3 · Live" : "FC-51 IR #3"}</span></div>
+            <div class="kpi-meta">${isLive ? kpiScopeBadge(3) : '<span class="badge badge-grey">FC-51 IR #3</span>'}</div>
           </article>
 
-          <article class="kpi-card">
+          <article class="kpi-card kpi-card--rate">
             <div class="kpi-top">
               <span class="kpi-label">Recycling Rate</span>
-              <div class="kpi-icon kpi-icon-green">
+              <div class="kpi-icon kpi-icon-orange">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
               </div>
             </div>
             <div class="kpi-value">${m.recyclingRate}%</div>
-            <div class="kpi-meta"><span class="trend-up">${m.recyclableItems.toLocaleString()}</span><span>recyclable items</span></div>
+            <div class="kpi-meta"><span class="badge ${isLive && ui.isDelayed ? "badge-amber" : "badge-orange"}">${rateKpiBadge}</span></div>
           </article>
         </section>
 
@@ -255,7 +395,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">2-Minute Cycle Analytics</h2>
-                <p class="card-subtitle">${isLive ? `Final counts of completed 2-minute cycles${curCycle ? ` (active Cycle #${curCycle.cycleNumber} excluded until completed)` : ""}` : "Final accumulated counts across sample 2-minute cycles"}</p>
+                <p class="card-subtitle">${isLive ? `Final counts of completed 2-minute cycles${curCycle ? ` (${ui.isConfirmedLive ? `active Cycle #${curCycle.cycleNumber}` : `latest Cycle #${curCycle.cycleNumber}`} excluded until completed)` : ""}` : "Final accumulated counts across sample 2-minute cycles"}</p>
               </div>
               <div class="segmented-control" role="group" aria-label="Chart cycle range">
                 <button class="segment-btn ${chartRange === "7c" ? "active" : ""}" data-chart-range="7c">7 Cycles</button>
@@ -264,9 +404,9 @@
             </div>
             <div id="overview-history-chart" class="chart-box chart-box-fill"></div>
             <div class="chart-legend">
-              <span class="legend-item"><span class="legend-swatch" style="background:#0d9488;"></span>Bin 1 – Metal</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:#16a34a;"></span>Bin 2 – Other Recyclables</span>
-              <span class="legend-item"><span class="legend-swatch" style="background:#94a3b8;"></span>Bin 3 – General Waste</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#2786C7;"></span>Bin 1 – Metal</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#168747;"></span>Bin 2 – Other Recyclables</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#87939D;"></span>Bin 3 – General Waste</span>
             </div>
           </article>
 
@@ -274,7 +414,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Recent Activity</h2>
-                <p class="card-subtitle">${isLive ? "Latest ThingSpeak channel feed entries" : "Latest simulated sensor detection events"}</p>
+                <p class="card-subtitle">${isLive ? (ui.isConfirmedLive ? "Latest ThingSpeak channel feed entries" : ui.isDelayed ? "Last recorded ThingSpeak entries (Delayed)" : "Last recorded ThingSpeak entries (Stale)") : "Latest simulated sensor detection events"}</p>
               </div>
               <button class="btn btn-soft btn-sm" data-navigate="bin-monitoring">Inspect Bins</button>
             </div>
@@ -286,47 +426,51 @@
           <article class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">${curCycle ? `Current 2-Minute Cycle (#${curCycle.cycleNumber})` : "Bin Item Counts (Sample)"}</h2>
+                <h2 class="card-title">${curCycle ? `${ui.isConfirmedLive ? "Current 2-Minute Cycle" : ui.isDelayed ? "Latest Recorded Cycle (Delayed)" : "Last Recorded Cycle (Stale)"} (#${curCycle.cycleNumber})` : isLive ? "Last Recorded Counts" : "Bin Item Counts (Sample)"}</h2>
                 <p class="card-subtitle">${curCycle ? `${curCycle.readingCount} / ${curCycle.expectedReadings} uploads (${curCycle.progressPercent}%) · ${esc(curCycle.timeWindow)}` : isLive ? "Counts retrieved from ThingSpeak Fields 1–3" : "Sample IR object counts vs. count-based target (Sample mode)"}</p>
               </div>
-              <span class="badge badge-green">${curCycle ? `${curCycle.progressPercent}% Cycle` : isLive ? "Live Counts" : "Sample Data"}</span>
+              <span class="badge ${!isLive ? "badge-amber" : ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${curCycle ? `${ui.isConfirmedLive ? "Current Cycle Rate" : "Cycle Rate"}: ${curCycle.recyclingRate}% · ${curCycle.progressPercent}%` : isLive ? `Cycle Rate: ${m.recyclingRate}%` : "Sample Data"}</span>
             </div>
             ${
               curCycle
                 ? `<div style="margin-bottom:14px;">
+                    <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted); margin-bottom:6px;">
+                      <span>2-Minute Upload Window Progress</span>
+                      <span>${curCycle.readingCount} / ${curCycle.expectedReadings} uploads</span>
+                    </div>
                     <div class="progress-track">
                       <div class="progress-fill fill-green" style="width:${curCycle.progressPercent}%;"></div>
                     </div>
                   </div>`
                 : ""
             }
-            <div style="display:flex; flex-direction:column; gap:14px;">${binBarsHtml}</div>
+            <div class="overview-bin-list">${binBarsHtml}</div>
           </article>
 
           <article class="card">
             <div class="card-header">
               <div>
                 <h2 class="card-title">IoT Node &amp; Cloud Summary</h2>
-                <p class="card-subtitle">${isLive ? "ThingSpeak Channel Read API · Auto-refresh every 20s" : "Sample Telemetry mode (configure ThingSpeak in Settings)"}</p>
+                <p class="card-subtitle">${isLive ? "API connection reachability vs. latest ThingSpeak hardware reading" : "Sample Telemetry mode (configure ThingSpeak in Settings)"}</p>
               </div>
-              <span class="badge ${telemetry.connectionStatus === "error" ? "badge-red" : telemetry.connectionStatus === "updating" ? "badge-amber" : isLive ? "badge-green" : "badge-amber"}">${telemetry.connectionStatus === "error" ? "Connection Error" : telemetry.connectionStatus === "updating" ? "Updating..." : isLive ? `Connected · Entry #${esc(telemetry.latestEntryId)}` : "Sample Mode"}</span>
+              <span class="badge ${ui.connBadgeClass}">${esc(ui.connLabel)}</span>
             </div>
             <div class="bin-stats-grid">
               <div>
-                <div class="stat-mini-label">Main Controller</div>
-                <div class="stat-mini-value">${esc(station.controller)}</div>
+                <div class="stat-mini-label">${isLive ? "API Connection Status" : "Main Controller"}</div>
+                <div class="stat-mini-value" style="font-size:12.5px;">${isLive ? `ThingSpeak #${esc(station.thingspeak.channelId)} Reachable${telemetry.lastApiPollAt ? ` (polled ${esc(telemetry.lastApiPollAt)})` : ""}` : esc(station.controller)}</div>
               </div>
               <div>
-                <div class="stat-mini-label">IoT Cloud Target</div>
-                <div class="stat-mini-value">${station.thingspeak.channelId ? `ThingSpeak (#${esc(station.thingspeak.channelId)})` : "Not Configured"}</div>
+                <div class="stat-mini-label">${isLive ? "Last Sensor Data Update" : "IoT Cloud Target"}</div>
+                <div class="stat-mini-value" style="font-size:12.5px;">${isLive ? `Entry #${esc(telemetry.latestEntryId)} · ${esc(telemetry.lastSyncedAt || "Unknown")}` : (station.thingspeak.channelId ? `ThingSpeak (#${esc(station.thingspeak.channelId)})` : "Not Configured")}</div>
               </div>
               <div>
                 <div class="stat-mini-label">M18 Inductive Sensor (Field 4)</div>
                 <div class="stat-mini-value"><span class="badge ${esc(m.inductiveSensorStatus.badgeClass)}">${esc(m.inductiveSensorStatus.label)}</span></div>
               </div>
               <div>
-                <div class="stat-mini-label">${isLive ? "Last Successful Update" : "Wi-Fi Signal / Uptime"}</div>
-                <div class="stat-mini-value">${isLive ? esc(telemetry.lastSuccessfulUpdateAt || telemetry.lastSyncedAt || "Just now") : `${esc(station.wifiRssi)} · ${esc(station.uptime)}`}</div>
+                <div class="stat-mini-label">${isLive ? "Sensor Data Freshness" : "Wi-Fi Signal / Uptime"}</div>
+                <div class="stat-mini-value">${isLive ? `<span class="badge ${esc(freshness.badgeClass)}">${esc(freshness.label)}</span>` : `${esc(station.wifiRssi)} · ${esc(station.uptime)}`}</div>
               </div>
             </div>
           </article>
@@ -336,14 +480,14 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">SDG 11 · Target 11.6 Campus Diversion Impact</h2>
-              <p class="card-subtitle">Source separation tracking at ${esc(station.location)} to reduce municipal environmental impact (BIW33803)</p>
+              <p class="card-subtitle">Accumulated source separation across ${isLive ? `${m.sdg.cycleCount} tracked 2-minute cycle(s)` : "sample demonstration data"} at ${esc(station.location)} (BIW33803)</p>
             </div>
-            <span class="badge ${isLive ? "badge-green" : "badge-amber"}">${isLive ? `Live · ${m.sdg.cycleCount} Tracked Cycle(s)` : "Sample Preview Data"}</span>
+            <span class="badge ${isLive ? "badge-green" : "badge-amber"}">${isLive ? `Accumulated · ${m.sdg.cycleCount} Tracked Cycle(s)` : "Sample Preview Data"}</span>
           </div>
           <div class="bin-stats-grid">
             <div>
-              <div class="stat-mini-label">Recyclable Diversion Rate</div>
-              <div class="stat-mini-value">${esc(m.sdg.diversionRate)}% <span style="font-size:12px; color:var(--text-muted); font-weight:500;">(of detected items)</span></div>
+              <div class="stat-mini-label">Accumulated Diversion Rate</div>
+              <div class="stat-mini-value">${esc(m.sdg.diversionRate)}% <span style="font-size:12px; color:var(--text-muted); font-weight:500;">(${isLive ? `across ${m.sdg.cycleCount} cycle(s)` : "of sample items"})</span></div>
             </div>
             <div>
               <div class="stat-mini-label">Diverted Recyclables</div>
@@ -365,7 +509,24 @@
     "bin-monitoring": function () {
       const { bins, sensors, station, telemetry } = SRS.state;
       const esc = SRS.escapeHtml;
-      const isLive = telemetry.mode === "live";
+      const ui = getTelemetryUiState(telemetry);
+      const isLive = ui.isLive;
+      const freshness = ui.freshness;
+
+      const binIconMap = {
+        metal: {
+          cls: "kpi-icon-blue",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>'
+        },
+        other: {
+          cls: "kpi-icon-green",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881L7.196 9.5"/><path d="M11 19h8.2a1.83 1.83 0 0 0 1.56-.89L19.53 15"/><path d="M9.34 5.81l1.1-1.89a1.83 1.83 0 0 1 3.1 0l3.94 6.84"/></svg>'
+        },
+        general: {
+          cls: "kpi-icon-grey",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>'
+        }
+      };
 
       const binCardsHtml = bins
         .map((bin, idx) => {
@@ -375,28 +536,39 @@
             station.thresholds.warningCount,
             station.thresholds.criticalCount,
             bin.sampleTarget,
-            isLive
+            ui.state
           );
+          const iconInfo = binIconMap[bin.id] || binIconMap.general;
           const sensorBadges = bin.sensors
-            .map((s) => `<span class="badge badge-slate">${esc(s)}</span>`)
+            .map((s) => `<span class="badge ${bin.id === "metal" ? "badge-blue" : bin.id === "other" ? "badge-green" : "badge-grey"}">${esc(s)}</span>`)
             .join("");
           return `
-            <article class="card bin-card">
+            <article class="card bin-card bin-card--${esc(bin.id)}">
               <div class="bin-header">
-                <div>
-                  <h2 class="card-title">${esc(bin.name)}</h2>
-                  <p class="card-subtitle">${esc(bin.description)}</p>
+                <div style="display:flex; align-items:flex-start; gap:10px;">
+                  <div class="kpi-icon ${iconInfo.cls}" aria-hidden="true">${iconInfo.svg}</div>
+                  <div>
+                    <h2 class="card-title">${esc(bin.name)}</h2>
+                    <p class="card-subtitle">${esc(bin.description)}</p>
+                  </div>
                 </div>
                 <span class="badge ${st.badge}">${st.label}</span>
               </div>
 
-              <div>
-                <div class="bin-fill-row">
-                  <span class="bin-fill-percent">${bin.count.toLocaleString()} <span style="font-size:13px; font-weight:600; color:var(--text-muted);">items</span></span>
-                  <span class="card-subtitle">${isLive ? `Warn: ${station.thresholds.warningCount} · Crit: ${station.thresholds.criticalCount} items` : `Sample target: ${target} items`}</span>
+              <div class="bin-count-panel">
+                <div class="bin-fill-row" style="margin-bottom:0;">
+                  <span class="bin-fill-percent">${bin.count.toLocaleString()} <span style="font-size:13px; font-weight:600; color:var(--text-muted);">items detected</span></span>
+                  <span class="card-subtitle">${!isLive ? `Sample target: ${target}` : ui.isConfirmedLive ? "Current 2m cycle" : ui.isDelayed ? "Delayed snapshot" : "Last recorded (Stale)"}</span>
                 </div>
-                <div class="progress-track">
-                  <div class="progress-fill ${st.bar}" style="width:${st.barPercent}%;"></div>
+                <div class="bin-threshold-pills">
+                  ${
+                    isLive
+                      ? `<span class="threshold-chip ${st.zone === "normal" ? "active-normal" : ""}">Normal &lt; ${station.thresholds.warningCount}</span>
+                         <span class="threshold-chip ${st.zone === "warning" ? "active-warning" : ""}">Warn ≥ ${station.thresholds.warningCount}</span>
+                         <span class="threshold-chip ${st.zone === "critical" ? "active-critical" : ""}">Crit ≥ ${station.thresholds.criticalCount}</span>`
+                      : `<span class="threshold-chip active-normal">IR Beam Event Counter</span>
+                         <span class="threshold-chip">Demo Target: ${target} items</span>`
+                  }
                 </div>
               </div>
 
@@ -406,7 +578,7 @@
                   <div class="stat-mini-value">${bin.count.toLocaleString()}</div>
                 </div>
                 <div>
-                  <div class="stat-mini-label">Count Target</div>
+                  <div class="stat-mini-label">${isLive ? "Crit Threshold" : "Count Target"}</div>
                   <div class="stat-mini-value">${target} items</div>
                 </div>
                 <div>
@@ -450,12 +622,22 @@
         })
         .join("");
 
-      const topBannerHtml = isLive
+      const topBannerHtml = ui.isConfirmedLive
         ? `<div class="notice-banner">
-            <span><strong>Live ThingSpeak Mode:</strong> Displaying actual IR &amp; inductive sensor readings for the current 2-minute cycle (auto-refresh every 20s).</span>
+            <span><strong>Live ThingSpeak Mode:</strong> Displaying confirmed live IR &amp; inductive sensor readings for the current 2-minute cycle (auto-refresh every 20s).</span>
             <span class="badge badge-green">Live Hardware Feed</span>
           </div>`
-        : `<div class="notice-banner">
+        : ui.isDelayed
+          ? `<div class="status-banner status-banner-warning" role="status">
+              <span><strong>Delayed Hardware Feed (${esc(freshness.ageLabel)}):</strong> Last ThingSpeak upload received at ${esc(telemetry.lastSyncedAt || "Unknown")} (Entry #${esc(telemetry.latestEntryId)}). Readings may not reflect current physical bin state.</span>
+              <span class="badge badge-amber">${esc(freshness.label)}</span>
+            </div>`
+          : isLive
+            ? `<div class="status-banner status-banner-warning" role="status">
+                <span><strong>Stale Hardware Feed (${esc(freshness.ageLabel)}):</strong> Displaying last recorded Entry #${esc(telemetry.latestEntryId)} from ${esc(telemetry.lastSyncedAt || "Unknown")}. Live bin state cannot be confirmed until new hardware uploads arrive.</span>
+                <span class="badge badge-orange">${esc(freshness.label)}</span>
+              </div>`
+            : `<div class="notice-banner">
             <span><strong>Sample Demo Controls:</strong> Simulate item detection on Sample Telemetry only (disabled when live ThingSpeak is connected).</span>
             <div class="filter-group">
               <button class="btn btn-secondary btn-sm" data-simulate-bin="metal">+ Metal Item</button>
@@ -475,7 +657,7 @@
               <h2 class="card-title">Controller &amp; Sensor Diagnostics</h2>
               <p class="card-subtitle">WeMos D1 R2 ESP8266 GPIO mapping for 3x FC-51 IR sensors and 1x M18 inductive sensor</p>
             </div>
-            <span class="badge badge-green">${isLive ? "Live: ThingSpeak Read API" : `Polling: Every ${station.sampleIntervalSec}s (Mock)`}</span>
+            <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-green"}">${isLive ? `API OK · ${esc(freshness.label)}` : `Polling: Every ${station.sampleIntervalSec}s (Mock)`}</span>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -498,12 +680,16 @@
 
     analytics: function () {
       const m = SRS.getMetrics();
-      const { bins, hourlyActivity, telemetry, cycles } = SRS.state;
+      const { bins, hourlyActivity, telemetry, cycles, rawChartWindow } = SRS.state;
       const esc = SRS.escapeHtml;
-      const isLive = telemetry.mode === "live";
+      const ui = getTelemetryUiState(telemetry);
+      const isLive = ui.isLive;
       const completed = cycles.completedCycles || [];
       const curCycle = cycles.currentCycle;
       const allCyclesNewestFirst = [...(cycles.allCycles || [])].reverse();
+      const rawFeeds = isLive ? (telemetry.rawFeeds || []) : [];
+      const latestRaw = rawFeeds.length > 0 ? rawFeeds[rawFeeds.length - 1] : null;
+      const freshness = ui.freshness;
       const bin1Share = m.totalItems > 0 ? ((m.metalCount / m.totalItems) * 100).toFixed(1) : "0";
       const observedDays = 7;
       const avgDaily = Math.round(m.totalItems / observedDays);
@@ -560,22 +746,22 @@
           <article class="kpi-card">
             <div class="kpi-label">${isLive ? "Completed 2m Cycles" : "Avg. Daily Throughput"}</div>
             <div class="kpi-value">${isLive ? completed.length : avgDaily}</div>
-            <div class="kpi-meta"><span>${isLive && curCycle ? `Active: Cycle #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / day"}</span></div>
+            <div class="kpi-meta"><span>${isLive && curCycle ? `${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}: Cycle #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / day"}</span></div>
           </article>
           <article class="kpi-card">
             <div class="kpi-label">${isLive ? "Avg. Items / Completed Cycle" : "Bin 1 – Metal Share"}</div>
             <div class="kpi-value">${isLive ? completedAvg : `${bin1Share}%`}</div>
-            <div class="kpi-meta"><span>${isLive ? `Current cycle metal share: ${bin1Share}%` : "Sorted via M18 Inductive Sensor"}</span></div>
+            <div class="kpi-meta"><span>${isLive ? `${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Latest recorded"} cycle metal share: ${bin1Share}%` : "Sorted via M18 Inductive Sensor"}</span></div>
           </article>
           <article class="kpi-card">
             <div class="kpi-label">Recyclable Items</div>
             <div class="kpi-value">${m.recyclableItems.toLocaleString()}</div>
-            <div class="kpi-meta"><span>${isLive ? "Bin 1 + Bin 2 (current cycle)" : "Bin 1 + Bin 2 (Sample)"}</span></div>
+            <div class="kpi-meta"><span>${!isLive ? "Bin 1 + Bin 2 (Sample)" : ui.isConfirmedLive ? "Bin 1 + Bin 2 (current cycle)" : ui.isDelayed ? "Bin 1 + Bin 2 (delayed cycle)" : "Bin 1 + Bin 2 (last recorded cycle)"}</span></div>
           </article>
           <article class="kpi-card">
-            <div class="kpi-label">${isLive ? "Current Cycle Rate" : "Recycling Rate"}</div>
+            <div class="kpi-label">${!isLive ? "Sample Recycling Rate" : ui.isConfirmedLive ? "Current Cycle Recycling Rate" : ui.isDelayed ? "Latest Cycle Rate (Delayed)" : "Last Recorded Cycle Rate"}</div>
             <div class="kpi-value">${m.recyclingRate}%</div>
-            <div class="kpi-meta"><span>(Bin 1 + Bin 2) / Total × 100</span></div>
+            <div class="kpi-meta"><span>${isLive && curCycle ? `Cycle #${curCycle.cycleNumber}${ui.isOutdated ? ` (${ui.isDelayed ? "Delayed" : "Stale"})` : ""} · (Bin 1 + Bin 2) / Total` : "(Bin 1 + Bin 2) / Total × 100"}</span></div>
           </article>
         </section>
 
@@ -584,27 +770,104 @@
             ? `<section class="card card-chart">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">Cycle-by-Cycle Comparison (2-Minute Cycles)</h2>
-                    <p class="card-subtitle">Final cumulative totals of completed 2-minute cycles${curCycle ? ` (Cycle #${curCycle.cycleNumber} in progress)` : ""}</p>
+                    <h2 class="card-title">Cycle-by-Cycle Comparison (Processed 2-Minute Cycles)</h2>
+                    <p class="card-subtitle">Final cumulative totals from completed 2-minute cycles${curCycle ? ` (Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "in progress" : "incomplete"})` : ""}</p>
                   </div>
-                  <span class="badge badge-green">${completed.length} Completed${curCycle ? ` · Cycle #${curCycle.cycleNumber} Active` : ""}</span>
+                  <span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${completed.length} Completed${curCycle ? ` · Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}` : ""}</span>
                 </div>
                 <div id="analytics-cycle-chart" class="chart-box chart-box-fill"></div>
                 <div class="chart-legend">
-                  <span class="legend-item"><span class="legend-swatch" style="background:#0d9488;"></span>Bin 1 – Metal</span>
-                  <span class="legend-item"><span class="legend-swatch" style="background:#16a34a;"></span>Bin 2 – Other Recyclables</span>
-                  <span class="legend-item"><span class="legend-swatch" style="background:#94a3b8;"></span>Bin 3 – General Waste</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#2786C7;"></span>Bin 1 – Metal</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#168747;"></span>Bin 2 – Other Recyclables</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background:#87939D;"></span>Bin 3 – General Waste</span>
                 </div>
               </section>`
             : ""
         }
+
+        <section class="card" aria-label="Live Sensor Readings">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Live Sensor Readings (Raw ThingSpeak Feed Data)</h2>
+              <p class="card-subtitle">${isLive && ui.isOutdated ? `Showing last recorded ThingSpeak Fields 1–4 archive (${ui.isDelayed ? "Delayed" : "Stale"} · ${esc(freshness.ageLabel)}), separate from processed 2-minute cycle totals` : "Latest unprocessed ThingSpeak Fields 1–4 readings over time, separate from processed 2-minute cycle totals"}</p>
+            </div>
+            <div class="filter-group" style="align-items:center;">
+              <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-amber"}">
+                ${isLive ? `API OK · ${esc(freshness.label)}` : "Live ThingSpeak Required"}
+              </span>
+              ${
+                isLive && rawFeeds.length > 30
+                  ? `<div class="segmented-control" role="group" aria-label="Raw feed range">
+                       <button class="segment-btn ${rawChartWindow === "30f" ? "active" : ""}" data-raw-range="30f">Last 30</button>
+                       <button class="segment-btn ${rawChartWindow === "all" ? "active" : ""}" data-raw-range="all">All (${rawFeeds.length})</button>
+                     </div>`
+                  : ""
+              }
+            </div>
+          </div>
+
+          <div class="raw-scope-note">
+            <strong>Cumulative Counter Note:</strong> The WeMos D1 R2 uploads cumulative bin counters (Fields 1–3) every ~20 seconds during a 2-minute cycle. Consecutive entries below are raw channel snapshots and must not be summed as separate events.
+            ${isLive && latestRaw ? ` · <strong>Latest Entry #${esc(latestRaw.entry_id)}</strong> recorded <strong>${esc(telemetry.lastSyncedAt)}</strong>${ui.isOutdated ? ` (<strong style="color:${ui.isStale ? "#9a3412" : "#92400e"};">${ui.isDelayed ? "Delayed" : "Stale"}: ${esc(freshness.ageLabel)}</strong>)` : ""}.` : ""}
+          </div>
+
+          <div class="raw-fields-grid">
+            <article class="raw-field-card raw-field-card--metal">
+              <div class="raw-field-top">
+                <span class="raw-field-tag">Field 1</span>
+                <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
+              </div>
+              <div class="raw-field-value">${latestRaw ? latestRaw.field1 : "—"}</div>
+              <div class="raw-field-name">Bin 1 – Metal (FC-51 IR)</div>
+              <div class="raw-field-meta">${latestRaw ? `Entry #${esc(latestRaw.entry_id)} · ${esc(telemetry.lastSyncedAt)}` : "Connect Live ThingSpeak"}</div>
+            </article>
+
+            <article class="raw-field-card raw-field-card--other">
+              <div class="raw-field-top">
+                <span class="raw-field-tag">Field 2</span>
+                <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
+              </div>
+              <div class="raw-field-value">${latestRaw ? latestRaw.field2 : "—"}</div>
+              <div class="raw-field-name">Bin 2 – Other Recyclables (FC-51 IR)</div>
+              <div class="raw-field-meta">${latestRaw ? `Entry #${esc(latestRaw.entry_id)} · ${esc(telemetry.lastSyncedAt)}` : "Connect Live ThingSpeak"}</div>
+            </article>
+
+            <article class="raw-field-card raw-field-card--general">
+              <div class="raw-field-top">
+                <span class="raw-field-tag">Field 3</span>
+                <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
+              </div>
+              <div class="raw-field-value">${latestRaw ? latestRaw.field3 : "—"}</div>
+              <div class="raw-field-name">Bin 3 – General Waste (FC-51 IR)</div>
+              <div class="raw-field-meta">${latestRaw ? `Entry #${esc(latestRaw.entry_id)} · ${esc(telemetry.lastSyncedAt)}` : "Connect Live ThingSpeak"}</div>
+            </article>
+
+            <article class="raw-field-card raw-field-card--inductive">
+              <div class="raw-field-top">
+                <span class="raw-field-tag">Field 4</span>
+                <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
+              </div>
+              <div class="raw-field-value" style="font-size:17px;">${latestRaw && latestRaw.field4Status ? `${esc(latestRaw.field4Status.raw || "0")} (${latestRaw.field4Status.raw === "1" ? "Metal Detected" : "Standby"})` : "—"}</div>
+              <div class="raw-field-name">M18 Inductive Sensor Status</div>
+              <div class="raw-field-meta">${latestRaw ? "1 = Metal Detected · 0 = Standby" : "Connect Live ThingSpeak"}</div>
+            </article>
+          </div>
+
+          <div id="analytics-raw-line-chart" class="chart-box"></div>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-line" style="background:#2786C7;"></span>Field 1 · Metal</span>
+            <span class="legend-item"><span class="legend-line" style="background:#168747;"></span>Field 2 · Other Recyclables</span>
+            <span class="legend-item"><span class="legend-line" style="background:#87939D;"></span>Field 3 · General Waste</span>
+            <span class="legend-item"><span class="legend-line" style="background:#E66B42;"></span>Field 4 · M18 Inductive (1 = Metal, 0 = Standby)</span>
+          </div>
+        </section>
 
         <section class="grid-2">
           <article class="card">
             <div class="card-header">
               <div>
                 <h2 class="card-title">Waste Composition Share</h2>
-                <p class="card-subtitle">${isLive ? "Current 2-minute cycle distribution" : "Distribution across the 3 waste streams"}</p>
+                <p class="card-subtitle">${!isLive ? "Distribution across the 3 waste streams" : ui.isConfirmedLive ? "Current 2-minute cycle distribution" : ui.isDelayed ? "Latest recorded cycle distribution (Delayed)" : "Last recorded cycle distribution (Stale)"}</p>
               </div>
               <button class="btn btn-secondary btn-sm" id="export-csv-btn">${isLive ? "Export ThingSpeak CSV" : "Export Sample CSV"}</button>
             </div>
@@ -668,9 +931,20 @@
         return !a.resolved && a.severity === alertFilter;
       });
 
+      const activeAlertsCount = alerts.filter((a) => !a.resolved).length;
+      const showAllNormalEmpty = activeAlertsCount === 0 && alertFilter !== "resolved";
       const listHtml =
         filtered.length === 0
-          ? `<div class="card" style="text-align:center; color:var(--text-muted); padding:32px;">No ${isAuth ? "live Firestore" : "sample"} alerts match the selected filter.</div>`
+          ? `<div class="card empty-state-card" role="status">
+               <div class="empty-state-icon" aria-hidden="true">
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                   <path d="m9 12 2 2 4-4"/>
+                 </svg>
+               </div>
+               <div class="empty-state-title">${showAllNormalEmpty ? "No active alerts at the moment." : `No ${isAuth ? "live Firestore" : "sample"} alerts match the selected filter.`}</div>
+               <p class="empty-state-subtitle">Active threshold configuration: Warning ≥ ${station.thresholds.warningCount} items · Critical ≥ ${station.thresholds.criticalCount} items per 2-minute cycle.</p>
+             </div>`
           : filtered
               .map((a) => {
                 const badgeMap = {
@@ -694,8 +968,8 @@
                       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <span class="badge ${b.cls}">${b.label}</span>
                         <span class="badge ${a.source === "live" ? "badge-green" : "badge-slate"}">${a.source === "live" ? "Live ThingSpeak" : "Sample"}</span>
-                        ${a.resolved ? '<span class="badge badge-slate">Resolved</span>' : ""}
-                        ${!a.resolved && a.acknowledged ? '<span class="badge badge-teal">Acknowledged</span>' : ""}
+                        ${a.resolved ? '<span class="badge badge-green">Resolved</span>' : ""}
+                        ${!a.resolved && a.acknowledged ? '<span class="badge badge-blue">Acknowledged</span>' : ""}
                         <strong style="font-size:14px;">${esc(a.title)}</strong>
                       </div>
                       <p style="color:var(--text-secondary); font-size:13px;">${esc(a.message)}</p>

@@ -173,12 +173,21 @@
     }
 
     if (configBadge) {
+      const configSection = document.getElementById("auth-config-section");
+      const toggleConfigBtn = document.getElementById("toggle-firebase-config-btn");
+      const configForm = document.getElementById("firebase-config-form");
       const ready = Boolean(SRS.firebase && SRS.firebase.isReady());
       const src = ready && SRS.firebase.getConfigSource ? SRS.firebase.getConfigSource() : "none";
+      const isHosting = ready && src === "hosting";
+
       configBadge.textContent = ready
-        ? (src === "hosting" ? "Firebase Ready (Hosting)" : "Firebase Ready")
+        ? (isHosting ? "Firebase Ready (Hosting)" : "Firebase Ready")
         : "Firebase Config Required";
       configBadge.className = "badge " + (ready ? "badge-green" : "badge-amber");
+
+      if (configSection) configSection.classList.toggle("is-hosting", isHosting);
+      if (toggleConfigBtn) toggleConfigBtn.classList.toggle("hidden", isHosting);
+      if (isHosting && configForm) configForm.classList.add("hidden");
     }
 
     if (userNameEl && userEmailEl && userRoleEl && signOutBtn) {
@@ -253,6 +262,13 @@
       return;
     }
 
+    const freshness = SRS.getTelemetryFreshness
+      ? SRS.getTelemetryFreshness(tsData.latestCreatedAt)
+      : { status: "live", isStale: false };
+    if (freshness.status !== "live" || freshness.isStale) {
+      return;
+    }
+
     const cycleNumber =
       tsData.cycles?.currentCycle?.cycleNumber ||
       (tsData.cycles?.allCycles?.length ? tsData.cycles.allCycles[tsData.cycles.allCycles.length - 1].cycleNumber : 0);
@@ -274,6 +290,8 @@
       }
     }
   }
+
+  SRS.evaluateLiveThresholdAlerts = evaluateLiveThresholdAlerts;
 
   function openSidebar() {
     document.getElementById("sidebar")?.classList.add("open");
@@ -344,6 +362,9 @@
     if (chip && dot && text) {
       chip.className = "chip";
       dot.className = "status-dot";
+      const freshness = telemetry.mode === "live" && SRS.getTelemetryFreshness
+        ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
+        : null;
       if (telemetry.connectionStatus === "updating" || telemetry.isLoading) {
         chip.classList.add("chip-warning");
         dot.classList.add("dot-amber");
@@ -353,9 +374,19 @@
         dot.classList.add("dot-red");
         text.textContent = "Connection Error";
       } else if (telemetry.connectionStatus === "connected" || telemetry.mode === "live") {
-        chip.classList.add("chip-soft");
-        dot.classList.add("dot-green");
-        text.textContent = "Connected";
+        if (freshness && freshness.status === "delayed") {
+          chip.classList.add("chip-warning");
+          dot.classList.add("dot-amber");
+          text.textContent = "API OK · Delayed Data";
+        } else if (freshness && freshness.isStale) {
+          chip.classList.add("chip-warning");
+          dot.classList.add("dot-amber");
+          text.textContent = "API OK · Stale Data";
+        } else {
+          chip.classList.add("chip-soft");
+          dot.classList.add("dot-green");
+          text.textContent = "Connected (Live)";
+        }
       } else {
         chip.classList.add("chip-soft");
         dot.classList.add("dot-green");
@@ -364,8 +395,12 @@
     }
 
     if (syncText) {
-      if (telemetry.lastSuccessfulUpdateAt) {
-        syncText.textContent = `Updated ${telemetry.lastSuccessfulUpdateAt} · Entry #${telemetry.latestEntryId}`;
+      if (telemetry.mode === "live" && telemetry.latestEntryId) {
+        const freshness = SRS.getTelemetryFreshness
+          ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
+          : null;
+        const ageText = freshness && freshness.ageLabel ? ` (${freshness.ageLabel})` : "";
+        syncText.textContent = `Entry #${telemetry.latestEntryId} · ${telemetry.lastSyncedAt || "Unknown"}${ageText}`;
       } else if (telemetry.isLoading) {
         syncText.textContent = "Fetching feeds...";
       } else if (telemetry.connectionStatus === "error") {
@@ -386,7 +421,15 @@
       } else if (telemetry.connectionStatus === "error") {
         sidebarCloud.textContent = "ThingSpeak: Connection Error";
       } else if (telemetry.mode === "live" && station.thingspeak.channelId) {
-        sidebarCloud.textContent = `ThingSpeak: Connected (#${station.thingspeak.channelId}) · 20s`;
+        const freshness = SRS.getTelemetryFreshness
+          ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
+          : null;
+        sidebarCloud.textContent =
+          freshness && freshness.status === "delayed"
+            ? `ThingSpeak: Delayed (#${station.thingspeak.channelId}) · ${freshness.ageLabel}`
+            : freshness && freshness.isStale
+              ? `ThingSpeak: Stale (#${station.thingspeak.channelId}) · ${freshness.ageLabel}`
+              : `ThingSpeak: Live (#${station.thingspeak.channelId}) · 20s`;
       } else {
         sidebarCloud.textContent = "ThingSpeak: Sample Mode";
       }
@@ -397,7 +440,16 @@
       if (telemetry.connectionStatus === "error") {
         settingsBadge.classList.add("badge-red");
       } else if (telemetry.mode === "live") {
-        settingsBadge.classList.add("badge-green");
+        const freshness = SRS.getTelemetryFreshness
+          ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
+          : null;
+        if (freshness && freshness.status === "stale") {
+          settingsBadge.classList.add("badge-orange");
+        } else if (freshness && freshness.isStale) {
+          settingsBadge.classList.add("badge-amber");
+        } else {
+          settingsBadge.classList.add("badge-green");
+        }
       } else {
         settingsBadge.classList.add("badge-amber");
       }
@@ -526,6 +578,11 @@
     } else if (section === "analytics") {
       if (SRS.state.telemetry.mode === "live") {
         SRS.renderHistoricalChart("analytics-cycle-chart", SRS.state.cycles.cycleChartData);
+        const rawAll = SRS.state.telemetry.rawFeeds || [];
+        const rawSlice = SRS.state.rawChartWindow === "all" ? rawAll : rawAll.slice(-30);
+        SRS.renderRawFeedLineChart("analytics-raw-line-chart", rawSlice);
+      } else {
+        SRS.renderRawFeedLineChart("analytics-raw-line-chart", []);
       }
       SRS.renderDonutChart("analytics-donut-chart", SRS.state.bins);
       SRS.renderHourlyChart("analytics-hourly-chart", SRS.state.hourlyActivity);
@@ -552,6 +609,14 @@
     main.querySelectorAll("[data-chart-range]").forEach((btn) => {
       btn.addEventListener("click", () => {
         SRS.state.chartRange = btn.getAttribute("data-chart-range");
+        renderActiveView();
+      });
+    });
+
+    // Analytics raw ThingSpeak range switch
+    main.querySelectorAll("[data-raw-range]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        SRS.state.rawChartWindow = btn.getAttribute("data-raw-range");
         renderActiveView();
       });
     });

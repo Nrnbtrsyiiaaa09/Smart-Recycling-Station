@@ -19,11 +19,11 @@
     },
 
     telemetry: {
-      mode: "sample", // "sample" | "live" | "fallback"
-      connectionStatus: "sample", // "sample" | "connected" | "updating" | "error"
+      mode: "connecting",
+      connectionStatus: "updating",
       hasLiveData: false,
       autoRefreshEnabled: false,
-      isLoading: false,
+      isLoading: true,
       error: null,
       lastSyncedAt: null,
       latestCreatedAt: null,

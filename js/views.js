@@ -46,46 +46,71 @@
 
   function getTelemetryUiState(telemetry) {
     const isLive = telemetry.mode === "live";
+
     if (!isLive) {
+      const isSample = telemetry.mode === "sample";
+      const isError = telemetry.connectionStatus === "error";
+      const isConnecting =
+        telemetry.mode === "connecting" ||
+        telemetry.connectionStatus === "updating" ||
+        telemetry.isLoading;
+
+      const state = isError
+        ? "error"
+        : isSample
+          ? "sample"
+          : "connecting";
+
       return {
         isLive: false,
-        state: "sample",
+        state,
+        isConnecting,
         isConfirmedLive: false,
         isDelayed: false,
         isStale: false,
         isOutdated: false,
+
         freshness: {
-          status: telemetry.connectionStatus === "error" ? "error" : "sample",
-          label: telemetry.connectionStatus === "error" ? "Connection Error" : "Sample Preview",
-          ageLabel: "Sample",
-          badgeClass: telemetry.connectionStatus === "error" ? "badge-red" : "badge-amber",
+          status: state,
+          label: isError
+            ? "Connection Error"
+            : isSample
+              ? "Sample Preview"
+              : "Connecting to ThingSpeak",
+          ageLabel: isSample ? "Sample" : "Waiting for data",
+          badgeClass: isError ? "badge-red" : "badge-amber",
           isStale: false
         },
-        connBadgeClass:
-          telemetry.connectionStatus === "error"
-            ? "badge-red"
-            : telemetry.connectionStatus === "updating"
-              ? "badge-amber"
-              : "badge-amber",
-        connLabel:
-          telemetry.connectionStatus === "error"
-            ? "API Error"
-            : telemetry.connectionStatus === "updating"
-              ? "Updating..."
-              : "Sample Mode"
+
+        connBadgeClass: isError ? "badge-red" : "badge-amber",
+        connLabel: isError
+          ? "API Error"
+          : isSample
+            ? "Sample Mode"
+            : "Connecting..."
       };
     }
 
     const freshness = SRS.getTelemetryFreshness
       ? SRS.getTelemetryFreshness(telemetry.latestCreatedAt)
-      : { status: "live", label: "Live", ageLabel: "0s ago", badgeClass: "badge-green", isStale: false };
+      : {
+          status: "live",
+          label: "Live",
+          ageLabel: "0s ago",
+          badgeClass: "badge-green",
+          isStale: false
+        };
+
     const isConfirmedLive = freshness.status === "live";
     const isDelayed = freshness.status === "delayed";
-    const isStale = freshness.status === "stale" || (freshness.status === "unknown" && freshness.isStale);
+    const isStale =
+      freshness.status === "stale" ||
+      (freshness.status === "unknown" && freshness.isStale);
     const isOutdated = !isConfirmedLive;
 
     let connBadgeClass = "badge-green";
     let connLabel = "API OK · Live Data";
+
     if (telemetry.connectionStatus === "error") {
       connBadgeClass = "badge-red";
       connLabel = "API Error";
@@ -103,6 +128,7 @@
     return {
       isLive: true,
       state: isConfirmedLive ? "live" : isDelayed ? "delayed" : "stale",
+      isConnecting: false,
       isConfirmedLive,
       isDelayed,
       isStale,
@@ -179,6 +205,8 @@
       const esc = SRS.escapeHtml;
       const ui = getTelemetryUiState(telemetry);
       const isLive = ui.isLive;
+      const isSample = ui.state === "sample";
+      const showKpiValues = isLive || isSample;
       const curCycle = isLive ? cycles.currentCycle : null;
       const freshness = ui.freshness;
 
@@ -191,11 +219,16 @@
                 <span class="bin-dot" style="background:${esc(bin.color)};"></span>
                 <div>
                   <div style="font-weight:700; font-size:13px; color:var(--text-primary);">${esc(bin.name)}</div>
-                  <div style="font-size:11.5px; color:var(--text-muted);">${isLive ? `Warn ${m.thresholds.warningCount} · Crit ${m.thresholds.criticalCount} items` : `Sample target: ${bin.sampleTarget} items`}</div>
+                  <div style="font-size:11.5px; color:var(--text-muted);">
+                    ${isLive ? `Warn ${m.thresholds.warningCount} · Crit ${m.thresholds.criticalCount} items` : isSample ? `Sample target: ${bin.sampleTarget} items` : "Waiting for live readings"}
+                  </div>
                 </div>
               </div>
               <div class="overview-bin-count">
-                <strong style="font-size:15px; color:var(--text-primary);">${bin.count.toLocaleString()} <span style="font-size:11.5px; font-weight:600; color:var(--text-muted);">items</span></strong>
+                <strong style="font-size:15px; color:var(--text-primary);">
+                  ${showKpiValues ? bin.count.toLocaleString() : "—"}
+                  ${showKpiValues ? '<span style="font-size:11.5px; font-weight:600; color:var(--text-muted);">items</span>' : ""}
+                </strong>
                 <span class="badge ${st.badge}">${st.label}</span>
               </div>
             </div>
@@ -203,28 +236,39 @@
         })
         .join("");
 
-      const activityHtml = recentActivity
-        .slice(0, 5)
-        .map((item) => {
-          const iconStyle = renderBinBadge(item.binId);
-          const isMetalEvent = String(item.sensor || "").toLowerCase().includes("metal detected");
-          return `
-            <div class="activity-item ${iconStyle.itemCls}">
-              <div class="activity-icon" style="background:${iconStyle.bg}; color:${iconStyle.color};">${iconStyle.abbr}</div>
-              <div class="activity-content">
-                <div class="activity-row-top">
-                  <div class="activity-title" title="${esc(item.item)}">${esc(item.item)}</div>
-                  <span class="activity-time">${esc(item.time)}</span>
-                </div>
-                <div class="activity-row-bottom">
-                  <span class="activity-meta">${esc(item.binName)} · ${esc(item.sensor)}</span>
-                  ${isMetalEvent ? '<span class="badge badge-blue">Metal Event</span>' : ""}
-                </div>
-              </div>
+      const activityHtml = !isLive && !isSample
+        ? `
+            <div class="empty-state" style="padding:24px; text-align:center;">
+              <strong>${ui.state === "error" ? "No Live Activity Available" : "Waiting for Sensor Data"}</strong>
+              <p style="color:var(--text-muted); margin-top:8px;">
+                ${ui.state === "error"
+                  ? "Recent activity will appear after the ThingSpeak connection is restored."
+                  : "Recent activity will appear after the first successful ThingSpeak update."}
+              </p>
             </div>
-          `;
-        })
-        .join("");
+          `
+        : recentActivity
+            .slice(0, 5)
+            .map((item) => {
+              const iconStyle = renderBinBadge(item.binId);
+              const isMetalEvent = String(item.sensor || "").toLowerCase().includes("metal detected");
+              return `
+                <div class="activity-item ${iconStyle.itemCls}">
+                  <div class="activity-icon" style="background:${iconStyle.bg}; color:${iconStyle.color};">${iconStyle.abbr}</div>
+                  <div class="activity-content">
+                    <div class="activity-row-top">
+                      <div class="activity-title" title="${esc(item.item)}">${esc(item.item)}</div>
+                      <span class="activity-time">${esc(item.time)}</span>
+                    </div>
+                    <div class="activity-row-bottom">
+                      <span class="activity-meta">${esc(item.binName)} · ${esc(item.sensor)}</span>
+                      ${isMetalEvent ? '<span class="badge badge-blue">Metal Event</span>' : ""}
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join("");
 
       const connectionBarHtml = `
         <section class="connection-freshness-bar" aria-label="System Connection and Data Freshness Status">
@@ -232,10 +276,20 @@
             <span class="connection-freshness-title">System Connection &amp; Freshness:</span>
             ${
               isLive
-                ? `<span>ThingSpeak #${esc(station.thingspeak.channelId)} Reachable${telemetry.lastApiPollAt ? ` (polled ${esc(telemetry.lastApiPollAt)})` : ""}</span>
-                   <span>·</span>
-                   <span>Last Sensor Update: <strong>Entry #${esc(telemetry.latestEntryId)}</strong> (${esc(telemetry.lastSyncedAt || "Unknown")})</span>`
-                : `<span>Sample Telemetry Mode${station.thingspeak.channelId ? ` · Channel #${esc(station.thingspeak.channelId)} configured` : " · Live ThingSpeak not connected"}</span>`
+                ? `<span>${
+                    telemetry.connectionStatus === "error"
+                      ? `ThingSpeak #${esc(station.thingspeak.channelId)} · API request failed`
+                      : telemetry.connectionStatus === "updating"
+                        ? `ThingSpeak #${esc(station.thingspeak.channelId)} · API request in progress`
+                        : `ThingSpeak #${esc(station.thingspeak.channelId)} Reachable${telemetry.lastApiPollAt ? ` (polled ${esc(telemetry.lastApiPollAt)})` : ""}`
+                  }</span>
+                  <span>·</span>
+                  <span>Last Sensor Update: <strong>Entry #${esc(telemetry.latestEntryId)}</strong> (${esc(telemetry.lastSyncedAt || "Unknown")})</span>`
+                : isSample
+                  ? `<span>Sample Telemetry Mode · Offline demonstration data</span>`
+                  : ui.state === "error"
+                    ? `<span>ThingSpeak connection failed · No live sensor readings received</span>`
+                    : `<span>Connecting to ThingSpeak · Waiting for the first live sensor reading</span>`
             }
           </div>
           <div class="connection-freshness-badges">
@@ -292,7 +346,12 @@
         actionCalloutHtml = `
           <div class="status-banner status-banner-warning" role="status" style="margin-bottom:20px;">
             <div>
-              <strong>Outdated Sensor Readings (Stale · ${esc(freshness.ageLabel)}):</strong> ThingSpeak API is reachable, but the latest entry (#${esc(telemetry.latestEntryId)}, ${esc(telemetry.lastSyncedAt || "Unknown")}) is stale. Action Required bin warnings are withheld for outdated data; historical analytics remain available.
+              <strong>Outdated Sensor Readings (Stale · ${esc(freshness.ageLabel)}):</strong> ${
+                 telemetry.connectionStatus === "error"
+                   ? "The latest ThingSpeak API request failed"
+                   : "ThingSpeak API is reachable, but no newer hardware reading has arrived"
+               }. Latest entry (#${esc(telemetry.latestEntryId)}, ${esc(telemetry.lastSyncedAt || "Unknown")})
+               is stale. Action Required bin warnings are withheld for outdated data; historical analytics remain available.
             </div>
             <div class="filter-group">
               ${m.activeAlerts > 0 ? `<button class="btn btn-secondary btn-sm" data-navigate="alerts">View Open Alerts (${m.activeAlerts})</button>` : ""}
@@ -300,11 +359,23 @@
             </div>
           </div>
         `;
-      } else {
+      } else if (isSample) {
         actionCalloutHtml = `
           <div class="notice-banner" style="margin-bottom:20px;">
             <span><strong>Sample Telemetry Preview:</strong> Displaying offline demonstration counts. Live threshold alerts trigger at Warning ≥ ${m.thresholds.warningCount} and Critical ≥ ${m.thresholds.criticalCount} items per 2-minute cycle.</span>
             <span class="badge badge-amber">Sample Mode</span>
+          </div>
+        `;
+      } else if (ui.state === "error") {
+        actionCalloutHtml = `
+          <div class="status-banner status-banner-warning" role="status" style="margin-bottom:20px;">
+            <strong>No live readings available.</strong> Check the ThingSpeak connection and channel settings.
+          </div>
+        `;
+      } else {
+        actionCalloutHtml = `
+          <div class="notice-banner" style="margin-bottom:20px;">
+            <strong>Connecting...</strong> Waiting for the first live sensor readings.
           </div>
         `;
       }
@@ -322,14 +393,15 @@
           ? `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">Cycle #${curCycle.cycleNumber} · ${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Last Recorded"}</span>`
           : `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${ui.isConfirmedLive ? "Bin 1 + Bin 2 + Bin 3" : "Last Recorded Total"}</span>`;
 
-      const rateKpiBadge = !isLive
-        ? `Sample · ${m.recyclableItems.toLocaleString()} recyclable`
-        : ui.isConfirmedLive
-          ? `Current Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
-          : ui.isDelayed
-            ? `Delayed Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
-            : `Last Recorded · ${m.recyclableItems.toLocaleString()} recyclable`;
-
+      const rateKpiBadge = !showKpiValues
+        ? "Waiting for live readings"
+        : isSample
+          ? `Sample · ${m.recyclableItems.toLocaleString()} recyclable`
+          : ui.isConfirmedLive
+            ? `Current Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
+            : ui.isDelayed
+              ? `Delayed Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
+              : `Last Recorded · ${m.recyclableItems.toLocaleString()} recyclable`;
       return `
         ${connectionBarHtml}
         ${actionCalloutHtml}
@@ -338,10 +410,11 @@
             <div class="kpi-top">
               <span class="kpi-label">Total Items Collected</span>
               <div class="kpi-icon kpi-icon-green">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${m.totalItems.toLocaleString()}</div>
+            <div class="kpi-value">${showKpiValues ? m.totalItems.toLocaleString() : "—"}</div>
             <div class="kpi-meta">${cycleKpiBadge}</div>
           </article>
 
@@ -352,7 +425,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${m.metalCount.toLocaleString()}</div>
+            <div class="kpi-value">${showKpiValues ? m.metalCount.toLocaleString() : "—"}</div>
             <div class="kpi-meta">${isLive ? kpiScopeBadge(1) : '<span class="badge badge-blue">M18 Inductive</span>'}</div>
           </article>
 
@@ -363,7 +436,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881L7.196 9.5"/><path d="M11 19h8.2a1.83 1.83 0 0 0 1.56-.89L19.53 15"/><path d="M9.34 5.81l1.1-1.89a1.83 1.83 0 0 1 3.1 0l3.94 6.84"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${m.otherCount.toLocaleString()}</div>
+            <div class="kpi-value">${showKpiValues ? m.otherCount.toLocaleString() : "—"}</div>
             <div class="kpi-meta">${isLive ? kpiScopeBadge(2) : '<span class="badge badge-green">FC-51 IR #2</span>'}</div>
           </article>
 
@@ -374,7 +447,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${m.generalCount.toLocaleString()}</div>
+            <div class="kpi-value">${showKpiValues ? m.generalCount.toLocaleString() : "—"}</div>
             <div class="kpi-meta">${isLive ? kpiScopeBadge(3) : '<span class="badge badge-grey">FC-51 IR #3</span>'}</div>
           </article>
 
@@ -385,7 +458,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${m.recyclingRate}%</div>
+            <div class="kpi-value">${showKpiValues ? `${m.recyclingRate}%` : "—"}</div>
             <div class="kpi-meta"><span class="badge ${isLive && ui.isDelayed ? "badge-amber" : "badge-orange"}">${rateKpiBadge}</span></div>
           </article>
         </section>
@@ -402,7 +475,16 @@
                 <button class="segment-btn ${chartRange === "30c" ? "active" : ""}" data-chart-range="30c">30 Cycles</button>
               </div>
             </div>
-            <div id="overview-history-chart" class="chart-box chart-box-fill"></div>
+            <div id="overview-history-chart" class="chart-box chart-box-fill">
+              ${!isLive && !isSample
+                ? `<div class="empty-state" style="padding:40px 20px; text-align:center;">
+                    <strong>${ui.state === "error" ? "Chart Unavailable" : "Waiting for Live Data"}</strong>
+                    <p style="color:var(--text-muted); margin-top:8px;">
+                      Historical chart data will appear after ThingSpeak data is received.
+                    </p>
+                  </div>`
+                : ""}
+            </div>
             <div class="chart-legend">
               <span class="legend-item"><span class="legend-swatch" style="background:#2786C7;"></span>Bin 1 – Metal</span>
               <span class="legend-item"><span class="legend-swatch" style="background:#168747;"></span>Bin 2 – Other Recyclables</span>
@@ -414,7 +496,17 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Recent Activity</h2>
-                <p class="card-subtitle">${isLive ? (ui.isConfirmedLive ? "Latest ThingSpeak channel feed entries" : ui.isDelayed ? "Last recorded ThingSpeak entries (Delayed)" : "Last recorded ThingSpeak entries (Stale)") : "Latest simulated sensor detection events"}</p>
+                <p class="card-subtitle">${
+                  isLive
+                    ? (ui.isConfirmedLive
+                        ? "Latest ThingSpeak channel feed entries"
+                        : ui.isDelayed
+                          ? "Last recorded ThingSpeak entries (Delayed)"
+                          : "Last recorded ThingSpeak entries (Stale)")
+                    : isSample
+                      ? "Latest simulated sensor detection events"
+                      : "Waiting for live ThingSpeak activity"
+                }</p>
               </div>
               <button class="btn btn-soft btn-sm" data-navigate="bin-monitoring">Inspect Bins</button>
             </div>
@@ -507,10 +599,33 @@
     },
 
     "bin-monitoring": function () {
+      const m = SRS.getMetrics();
       const { bins, sensors, station, telemetry } = SRS.state;
       const esc = SRS.escapeHtml;
       const ui = getTelemetryUiState(telemetry);
       const isLive = ui.isLive;
+      const isSample = ui.state === "sample";
+      const showKpiValues = isLive || isSample;
+
+      const kpiTotal = showKpiValues
+        ? m.totalItems.toLocaleString()
+        : "—";
+
+      const kpiMetal = showKpiValues
+        ? m.metalCount.toLocaleString()
+        : "—";
+
+      const kpiOther = showKpiValues
+        ? m.otherCount.toLocaleString()
+        : "—";
+
+      const kpiGeneral = showKpiValues
+        ? m.generalCount.toLocaleString()
+        : "—";
+
+      const kpiRate = showKpiValues
+        ? `${m.recyclingRate}%`
+        : "—";
       const freshness = ui.freshness;
 
       const binIconMap = {
@@ -557,8 +672,21 @@
 
               <div class="bin-count-panel">
                 <div class="bin-fill-row" style="margin-bottom:0;">
-                  <span class="bin-fill-percent">${bin.count.toLocaleString()} <span style="font-size:13px; font-weight:600; color:var(--text-muted);">items detected</span></span>
-                  <span class="card-subtitle">${!isLive ? `Sample target: ${target}` : ui.isConfirmedLive ? "Current 2m cycle" : ui.isDelayed ? "Delayed snapshot" : "Last recorded (Stale)"}</span>
+                  <span class="bin-fill-percent">
+                    ${showKpiValues ? bin.count.toLocaleString() : "—"}
+                    ${showKpiValues ? '<span style="font-size:13px; font-weight:600; color:var(--text-muted);">items detected</span>' : ""}
+                  </span>
+                  <span class="card-subtitle">${
+                    isLive
+                      ? ui.isConfirmedLive
+                        ? "Current 2m cycle"
+                        : ui.isDelayed
+                          ? "Delayed snapshot"
+                          : "Last recorded (Stale)"
+                      : isSample
+                        ? `Sample target: ${target}`
+                        : "Waiting for live readings"
+                  }</span>
                 </div>
                 <div class="bin-threshold-pills">
                   ${
@@ -575,7 +703,7 @@
               <div class="bin-stats-grid">
                 <div>
                   <div class="stat-mini-label">Items Counted</div>
-                  <div class="stat-mini-value">${bin.count.toLocaleString()}</div>
+                  <div class="stat-mini-value">${showKpiValues ? bin.count.toLocaleString() : "—"}</div>
                 </div>
                 <div>
                   <div class="stat-mini-label">${isLive ? "Crit Threshold" : "Count Target"}</div>
@@ -608,15 +736,30 @@
 
       const sensorRowsHtml = sensors
         .map((s) => {
-          const badgeCls = s.health === "Healthy" ? "badge-green" : "badge-amber";
+          const sensorHealth = ui.isConfirmedLive
+            ? s.health
+            : isSample
+              ? "Sample Data"
+              : isLive
+                ? "Last recorded"
+                : "Not verified";
+
+          const sensorReading = showKpiValues
+            ? s.reading
+            : "Waiting for data";
+
+          const badgeCls = ui.isConfirmedLive
+            ? (s.health === "Healthy" ? "badge-green" : "badge-amber")
+            : "badge-grey";
+
           return `
             <tr>
               <td><strong>${esc(s.name)}</strong><div class="form-hint">${esc(s.model)}</div></td>
               <td><code>${esc(s.pin)}</code></td>
               <td>${esc(s.assignedBin)}</td>
               <td>${esc(s.role)}</td>
-              <td>${esc(s.reading)}</td>
-              <td><span class="badge ${badgeCls}">${esc(s.health)}</span></td>
+              <td>${esc(sensorReading)}</td>
+              <td><span class="badge ${badgeCls}">${esc(sensorHealth)}</span></td>
             </tr>
           `;
         })
@@ -637,14 +780,19 @@
                 <span><strong>Stale Hardware Feed (${esc(freshness.ageLabel)}):</strong> Displaying last recorded Entry #${esc(telemetry.latestEntryId)} from ${esc(telemetry.lastSyncedAt || "Unknown")}. Live bin state cannot be confirmed until new hardware uploads arrive.</span>
                 <span class="badge badge-orange">${esc(freshness.label)}</span>
               </div>`
-            : `<div class="notice-banner">
-            <span><strong>Sample Demo Controls:</strong> Simulate item detection on Sample Telemetry only (disabled when live ThingSpeak is connected).</span>
-            <div class="filter-group">
-              <button class="btn btn-secondary btn-sm" data-simulate-bin="metal">+ Metal Item</button>
-              <button class="btn btn-secondary btn-sm" data-simulate-bin="other">+ Other Recyclable</button>
-              <button class="btn btn-secondary btn-sm" data-simulate-bin="general">+ General Waste</button>
-            </div>
-          </div>`;
+            : isSample
+            ? `<div class="notice-banner">
+                <span><strong>Sample Demo Controls:</strong> Simulate item detection using offline demonstration data.</span>
+                <div class="filter-group">
+                  <button class="btn btn-secondary btn-sm" data-simulate-bin="metal">+ Metal Item</button>
+                  <button class="btn btn-secondary btn-sm" data-simulate-bin="other">+ Other Recyclable</button>
+                  <button class="btn btn-secondary btn-sm" data-simulate-bin="general">+ General Waste</button>
+                </div>
+              </div>`
+            : `<div class="status-banner status-banner-warning" role="status">
+                <strong>${ui.state === "error" ? "No live sensor readings available." : "Connecting to ThingSpeak..."}</strong>
+                <span>${ui.state === "error" ? "Check your channel settings and connection." : "Waiting for the first live sensor reading."}</span>
+              </div>`;
 
       return `
         ${topBannerHtml}
@@ -788,7 +936,7 @@
         <section class="card" aria-label="Live Sensor Readings">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Live Sensor Readings (Raw ThingSpeak Feed Data)</h2>
+              <h2 class="card-title">${isLive && ui.isOutdated ? "Last Recorded Sensor Readings (ThingSpeak Feed)" : "Live Sensor Readings (Raw ThingSpeak Feed Data)"}</h2>
               <p class="card-subtitle">${isLive && ui.isOutdated ? `Showing last recorded ThingSpeak Fields 1–4 archive (${ui.isDelayed ? "Delayed" : "Stale"} · ${esc(freshness.ageLabel)}), separate from processed 2-minute cycle totals` : "Latest unprocessed ThingSpeak Fields 1–4 readings over time, separate from processed 2-minute cycle totals"}</p>
             </div>
             <div class="filter-group" style="align-items:center;">
@@ -895,7 +1043,7 @@
               <h2 class="card-title">Completed Cycles History</h2>
               <p class="card-subtitle">Automatic counter-reset cycle detection from ThingSpeak uploads</p>
             </div>
-            <span class="badge ${isLive ? "badge-green" : "badge-amber"}">${isLive ? `${allCyclesNewestFirst.length} Cycle(s) Recorded` : "Live ThingSpeak Only"}</span>
+            <span class="badge ${!isLive ? "badge-amber" : ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${isLive ? `${allCyclesNewestFirst.length} Cycle(s) Recorded${ui.isOutdated ? " · Historical" : ""}` : "Live ThingSpeak Only"}</span>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -1217,9 +1365,11 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">ThingSpeak Cloud Platform (Channel Read API)</h2>
-                <p class="card-subtitle">${isAuth ? "Shared in Firestore (settings/station) across Admin and Staff sessions" : "Sample preview only — sign in as Admin to persist in Firestore"}</p>
+                <p class="card-subtitle">${isAuth ? "Shared in Firestore (settings/station) across Admin and Staff sessions" :
+                  "Sample preview only — sign in as Admin to persist in Firestore"}</p>
               </div>
-              <span id="settings-ts-status-badge" class="badge ${SRS.state.telemetry.connectionStatus === "error" ? "badge-red" : SRS.state.telemetry.mode === "live" ? "badge-green" : "badge-amber"}">${esc(station.thingspeak.status)}</span>
+              <span id="settings-ts-status-badge" class="badge ${SRS.state.telemetry.connectionStatus === "error" ? "badge-red" :
+                SRS.state.telemetry.mode === "live" ? "badge-green" : "badge-amber"}">${esc(station.thingspeak.status)}</span>
             </div>
             <div class="form-grid">
               <div class="form-field">

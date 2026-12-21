@@ -510,7 +510,12 @@
 
     if (!channelId) {
       stopAutoRefresh();
-      SRS.restoreSampleData("sample", "No ThingSpeak Channel ID configured yet.");
+      SRS.state.telemetry.mode = "error";
+      SRS.state.telemetry.connectionStatus = "error";
+      SRS.state.telemetry.hasLiveData = false;
+      SRS.state.telemetry.isLoading = false;
+      SRS.state.telemetry.error = "No ThingSpeak Channel ID configured yet.";
+      SRS.state.station.thingspeak.status = "Channel ID Not Configured";
       renderActiveView();
       if (showSuccessToast) {
         showToast(isAdmin() ? "Enter a ThingSpeak Channel ID in Settings first." : "ThingSpeak is not configured yet. Ask an Admin.");
@@ -551,10 +556,17 @@
           showToast("Connection Error. Retaining last retrieved readings.");
         }
       } else {
-        SRS.restoreSampleData("fallback", msg);
+        SRS.state.telemetry.mode = "error";
+        SRS.state.telemetry.connectionStatus = "error";
+        SRS.state.telemetry.hasLiveData = false;
+        SRS.state.telemetry.isLoading = false;
+        SRS.state.telemetry.error = msg;
+        SRS.state.station.thingspeak.status = `Connection Error (${channelId})`;
+
         refreshCurrentSectionForTelemetry();
+
         if (showSuccessToast) {
-          showToast("ThingSpeak unavailable. Using Sample Telemetry fallback.");
+          showToast("ThingSpeak unavailable. No live sensor data received.");
         }
       }
     } finally {
@@ -573,9 +585,19 @@
     main.innerHTML = `${bannerHtml}${contentHtml}`;
 
     if (section === "overview") {
-      const data = SRS.state.chartRange === "30c" ? SRS.state.history30c : SRS.state.history7c;
-      SRS.renderHistoricalChart("overview-history-chart", data);
-    } else if (section === "analytics") {
+      const telemetry = SRS.state.telemetry;
+      const hasDisplayableData =
+        telemetry.mode === "live" || telemetry.mode === "sample";
+
+      if (hasDisplayableData) {
+        const data = SRS.state.chartRange === "30c"
+          ? SRS.state.history30c
+          : SRS.state.history7c;
+
+        SRS.renderHistoricalChart("overview-history-chart", data);
+      }
+    }
+    else if (section === "analytics") {
       if (SRS.state.telemetry.mode === "live") {
         SRS.renderHistoricalChart("analytics-cycle-chart", SRS.state.cycles.cycleChartData);
         const rawAll = SRS.state.telemetry.rawFeeds || [];
@@ -1121,7 +1143,8 @@
             await evaluateLiveThresholdAlerts(lastTsData);
           }
           renderActiveView();
-          showToast(isAuthenticated() ? "Settings saved to Firestore." : "Applied to offline sample preview.");
+          showToast(isAuthenticated() ? "Settings saved to Firestore." :
+          "Applied to offline sample preview.");
         } catch (err) {
           showToast(err?.message || "Failed to save settings.");
         }
@@ -1167,8 +1190,26 @@
       firebaseConfigured: true,
       error: null
     };
+
     SRS.setLiveAlerts([]);
     SRS.syncVisibleAlerts();
+
+    let hasOpenedInitialView = false;
+
+    function openInitialDashboard() {
+      if (hasOpenedInitialView) return;
+
+      hasOpenedInitialView = true;
+      updateAuthChrome();
+
+      const initialHash = global.location.hash.replace("#", "");
+      const nextSection =
+        SECTION_META[initialHash] && !isStaffRestrictedSection(initialHash)
+          ? initialHash
+          : "overview";
+
+      navigateTo(nextSection, false);
+    }
 
     if (typeof SRS.firebase.subscribeCurrentUserProfile === "function") {
       unsubscribeCurrentUser = SRS.firebase.subscribeCurrentUserProfile(
@@ -1195,7 +1236,10 @@
                   showToast(err?.message || "Unable to load users from Firestore.");
                 }
               );
-            } else if (updatedProfile.role !== "admin" && typeof unsubscribeUsers === "function") {
+            } else if (
+              updatedProfile.role !== "admin" &&
+              typeof unsubscribeUsers === "function"
+            ) {
               unsubscribeUsers();
               unsubscribeUsers = null;
               SRS.state.users = [];
@@ -1213,9 +1257,24 @@
 
     unsubscribeSettings = SRS.firebase.subscribeSettings(
       (cfg) => {
-        if (!cfg) return;
+        if (!cfg) {
+          SRS.state.telemetry.mode = "error";
+          SRS.state.telemetry.connectionStatus = "error";
+          SRS.state.telemetry.hasLiveData = false;
+          SRS.state.telemetry.isLoading = false;
+          SRS.state.telemetry.error = "Station settings have not been configured yet.";
+          SRS.state.station.thingspeak.status = "Not Configured";
+
+          openInitialDashboard();
+          renderActiveView();
+          return;
+        }
+
         SRS.applySettingsFromFirestore(cfg);
-        const channelKey = `${cfg.thingspeak?.channelId || ""}|${cfg.thingspeak?.readKey || ""}`;
+
+        const channelKey =
+          `${cfg.thingspeak?.channelId || ""}|${cfg.thingspeak?.readKey || ""}`;
+
         if (cfg.thingspeak?.channelId && channelKey !== lastSyncedChannelKey) {
           lastSyncedChannelKey = channelKey;
           startAutoRefresh();
@@ -1223,13 +1282,31 @@
         } else if (!cfg.thingspeak?.channelId) {
           lastSyncedChannelKey = "";
           stopAutoRefresh();
+
+          SRS.state.telemetry.mode = "error";
+          SRS.state.telemetry.connectionStatus = "error";
+          SRS.state.telemetry.hasLiveData = false;
+          SRS.state.telemetry.isLoading = false;
+          SRS.state.telemetry.error = "No ThingSpeak Channel ID configured yet.";
+          SRS.state.station.thingspeak.status = "Not Configured";
         } else if (lastTsData) {
           evaluateLiveThresholdAlerts(lastTsData);
         }
+
+        openInitialDashboard();
         renderActiveView();
       },
       (err) => {
+        SRS.state.telemetry.mode = "error";
+        SRS.state.telemetry.connectionStatus = "error";
+        SRS.state.telemetry.hasLiveData = false;
+        SRS.state.telemetry.isLoading = false;
+        SRS.state.telemetry.error =
+          err?.message || "Unable to read station settings from Firestore.";
+
+        openInitialDashboard();
         showToast(err?.message || "Unable to read station settings from Firestore.");
+        renderActiveView();
       }
     );
 
@@ -1237,7 +1314,11 @@
       (alertsList) => {
         SRS.setLiveAlerts(alertsList);
         updateAlertBadge();
-        if (SRS.state.activeSection === "alerts" || SRS.state.activeSection === "overview") {
+
+        if (
+          SRS.state.activeSection === "alerts" ||
+          SRS.state.activeSection === "overview"
+        ) {
           renderActiveView();
         }
       },
@@ -1261,13 +1342,6 @@
     } else {
       SRS.state.users = [];
     }
-
-    updateAuthChrome();
-    const initialHash = global.location.hash.replace("#", "");
-    const nextSection = SECTION_META[initialHash] && !isStaffRestrictedSection(initialHash)
-      ? initialHash
-      : "overview";
-    navigateTo(nextSection, false);
   }
 
   function populateFirebaseConfigInputs() {
@@ -1377,10 +1451,6 @@
         error: null
       };
       updateAuthChrome();
-    });
-
-    document.getElementById("enter-sample-preview-btn")?.addEventListener("click", () => {
-      enterSamplePreviewMode("Entered Offline Sample Telemetry Preview.");
     });
 
     document.getElementById("toggle-firebase-config-btn")?.addEventListener("click", () => {

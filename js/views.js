@@ -839,6 +839,7 @@
       const curCycle = cycles.currentCycle;
       const allCyclesNewestFirst = [...(cycles.allCycles || [])].reverse();
       const rawFeeds = isLive ? (telemetry.rawFeeds || []) : [];
+      const dailyHistory = isLive ? (telemetry.dailyHistory || []) : [];
       const latestRaw = rawFeeds.length > 0 ? rawFeeds[rawFeeds.length - 1] : null;
       const freshness = ui.freshness;
       const bin1Share = m.totalItems > 0 ? ((m.metalCount / m.totalItems) * 100).toFixed(1) : "0";
@@ -916,6 +917,29 @@
           </article>
         </section>
 
+        ${
+          isLive
+            ? `<section class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Daily Collection History</h2>
+                    <p class="card-subtitle">Daily totals grouped from successful ThingSpeak uploads · up to the latest 30 days fetched</p>
+                  </div>
+                  <span class="badge badge-green">${dailyHistory.length} Day(s)</span>
+                </div>
+                <div class="table-responsive">
+                  <table class="data-table">
+                    <thead><tr><th>Date</th><th>Bin 1 – Metal</th><th>Bin 2 – Other</th><th>Bin 3 – General</th><th>Total Items</th><th>Recycling Rate</th><th>Uploads</th></tr></thead>
+                    <tbody>
+                      ${dailyHistory.length ? dailyHistory.map((day) => `
+                        <tr><td><strong>${esc(day.dateLabel)}</strong></td><td>${day.metal.toLocaleString()}</td><td>${day.other.toLocaleString()}</td><td>${day.general.toLocaleString()}</td><td><strong>${day.total.toLocaleString()}</strong></td><td><span class="badge badge-slate">${day.recyclingRate}%</span></td><td>${day.batches}</td></tr>
+                      `).join("") : `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px;">No daily records available yet.</td></tr>`}
+                    </tbody>
+                  </table>
+                </div>
+              </section>`
+            : ""
+        }
         ${
           isLive
             ? `<section class="card card-chart">

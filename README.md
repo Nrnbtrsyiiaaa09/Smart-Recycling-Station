@@ -19,8 +19,9 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 - **Role-Based Access Control (RBAC)**:
   - **Admin**: Full access to all 6 dashboard views, manages users (`users/{uid}`), configures station parameters, ThingSpeak channel settings, and thresholds (`settings/station`), and manages/deletes alerts.
   - **Staff**: Access to `Overview`, `Bin Monitoring`, `Analytics`, and `Alerts`; reads station settings (`settings/station`), records new live threshold alerts, and acknowledges/resolves alerts (`alerts/{alertId}`) with audit attribution.
-- **Dashboard Polling (Every 20 Seconds)**: The dashboard checks ThingSpeak for new entries every 20 seconds. The ESP8266 firmware uploads a counting batch every 120 seconds (`days=30&results=8000` with `entry_id` deduplication).
-- **2-Minute Counting Cycle Analytics**: Treats each successful ThingSpeak entry as one uploaded counting batch. The ESP8266 resets counters only after a successful HTTP 200 response; failed uploads retain counts for the next attempt. and renders responsive SVG bar, donut, and hourly charts (`js/charts.js`).
+- **Dashboard Polling (Every 20 Seconds)**: The dashboard checks ThingSpeak for new entries every 20 seconds. The ESP8266 firmware uploads a counting batch every 120 seconds (`days=30&results=8000`). The current ThingSpeak feed is treated as the source of truth so cleared/reused entry IDs cannot be merged with stale browser cache data.
+- **2-Minute Counting Cycle Analytics**: Treats each successful ThingSpeak entry as one uploaded counting batch. The ESP8266 resets counters only after a successful HTTP 200 response; failed uploads retain counts for the next attempt. The dashboard automatically detects a channel clear when the first feed entry ID/timestamp changes, starts a new session, and archives the previous session in Firestore.
+- **Session & Daily Reporting**: Overview KPIs aggregate all sessions for the current calendar day. Analytics shows current-session totals, daily collection history, and persistent session history. Session records are shared between Admin/Staff dashboards in Firestore (`stationState/{channelId}` and `stationSessions/{sessionId}`).
 - **Offline Sample Telemetry Preview**: Strictly isolated from Firestore and Live ThingSpeak; clears any prior session's ThingSpeak credentials before entering preview mode.
 
 ---
@@ -55,7 +56,7 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 - **No credentials committed to GitHub**: Neither Firebase Web App config keys nor ThingSpeak API keys are hardcoded in the repository.
 - **Runtime Firebase Web App Config**: On the Sign-In screen, click **Configure Firebase**, paste your Firebase Web App config object/JSON, and click **Save Firebase Config** (saved only in your browser's `localStorage` under `srs_firebase_app_config`).
 - **Firestore Security Rules (`firestore.rules`)**:
-  - The repository includes [firestore.rules](firestore.rules) matching the exact collection paths and RBAC checks used by `js/firebase.js`.
+  - The repository includes [firestore.rules](firestore.rules) matching the collection paths and RBAC checks used by `js/firebase.js`, including `stationState` and `stationSessions` for persistent session tracking.
   - **Important:** Before production use, open **Firebase Console → Firestore Database → Rules**, verify the published rules match `firestore.rules`, and publish them manually. Also ensure self-service sign-ups are restricted or monitored in **Firebase Console → Authentication → Settings**.
 - **Security Note on Static Hosting**: Because this Firebase Hosting static site polls ThingSpeak directly from the browser, authenticated Staff sessions must read `settings/station` (including `thingspeak.readKey`). For stricter isolation of private ThingSpeak keys, route ThingSpeak reads through a backend proxy / Cloud Function.
 
@@ -70,8 +71,8 @@ Smart-Recycling-Station/
 │   └── styles.css      # Green, white & light-grey design tokens and responsive layout rules
 ├── js/
 │   ├── data.js         # State management, SDG 11.6 & count metrics, sample telemetry isolation
-│   ├── firebase.js     # Firebase Auth, real-time users/{uid} check, Firestore CRUD & listeners
-│   ├── thingspeak.js   # ThingSpeak Channel Read API client, deduplication & 2-min cycle analysis
+│   ├── firebase.js     # Firebase Auth, Firestore CRUD, listeners & persistent session tracking
+│   ├── thingspeak.js   # ThingSpeak Channel Read API client, daily aggregation & 2-min cycle analysis
 │   ├── charts.js       # Dependency-free responsive SVG charts with ResizeObserver & tooltips
 │   ├── views.js        # HTML template renderers and RBAC views for all 6 sections
 │   └── app.js          # Auth flow, role guards, 20s dashboard polling, live alert generation & UI handlers
@@ -120,4 +121,5 @@ firebase.cmd deploy --only hosting
 
 After deploying:
 1. Verify in **Firebase Console → Authentication → Settings → Authorized domains** that `smart-recycling-station-iot.web.app` (and `smart-recycling-station-iot.firebaseapp.com`) is authorized.
-2. Verify in **Firebase Console → Firestore Database → Rules** that your published rules match [firestore.rules](firestore.rules).
+2. Deploy the updated rules with `firebase.cmd deploy --only firestore:rules` (or publish the contents of [firestore.rules](firestore.rules) in Firebase Console → Firestore Database → Rules). This is required for `stationState` and `stationSessions` access.
+3. Verify in **Firebase Console → Firestore Database → Rules** that your published rules match [firestore.rules](firestore.rules).

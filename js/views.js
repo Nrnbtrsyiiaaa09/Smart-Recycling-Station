@@ -208,6 +208,15 @@
       const isSample = ui.state === "sample";
       const showKpiValues = isLive || isSample;
       const curCycle = isLive ? cycles.currentCycle : null;
+      const daily = telemetry.dailyStats || {
+        metal: 0, other: 0, general: 0, total: 0, recyclable: 0,
+        recyclingRate: "0", batches: 0, dateLabel: "Today"
+      };
+      const kpiTotal = isLive ? daily.total : m.totalItems;
+      const kpiMetal = isLive ? daily.metal : m.metalCount;
+      const kpiOther = isLive ? daily.other : m.otherCount;
+      const kpiGeneral = isLive ? daily.general : m.generalCount;
+      const kpiRecyclingRate = isLive ? daily.recyclingRate : m.recyclingRate;
       const freshness = ui.freshness;
 
       const binBarsHtml = bins
@@ -388,67 +397,61 @@
       };
 
       const cycleKpiBadge = !isLive
-        ? '<span class="trend-up">+12.4%</span><span>vs last 7 days</span>'
-        : curCycle
-          ? `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">Batch #${curCycle.cycleNumber} · ${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Last Recorded"}</span>`
-          : `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${ui.isConfirmedLive ? "Bin 1 + Bin 2 + Bin 3" : "Last Recorded Total"}</span>`;
+        ? '<span class="badge badge-green">Sample Preview</span>'
+        : `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">Today · ${daily.batches} uploaded batches</span>`;
 
       const rateKpiBadge = !showKpiValues
         ? "Waiting for live readings"
         : isSample
           ? `Sample · ${m.recyclableItems.toLocaleString()} recyclable`
-          : ui.isConfirmedLive
-            ? `Current Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
-            : ui.isDelayed
-              ? `Delayed Cycle · ${m.recyclableItems.toLocaleString()} recyclable`
-              : `Last Recorded · ${m.recyclableItems.toLocaleString()} recyclable`;
+          : `Today · ${(isLive ? daily.recyclable : m.recyclableItems).toLocaleString()} recyclable`;
       return `
         ${connectionBarHtml}
         ${actionCalloutHtml}
         <section class="kpi-grid" aria-label="Key Recycling Metrics">
           <article class="kpi-card kpi-card--total">
             <div class="kpi-top">
-              <span class="kpi-label">Total Items Collected</span>
+              <span class="kpi-label">${isLive ? "Total Items Collected Today" : "Total Items Collected"}</span>
               <div class="kpi-icon kpi-icon-green">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${showKpiValues ? m.totalItems.toLocaleString() : "—"}</div>
+            <div class="kpi-value">${showKpiValues ? kpiTotal.toLocaleString() : "—"}</div>
             <div class="kpi-meta">${cycleKpiBadge}</div>
           </article>
 
           <article class="kpi-card kpi-card--metal">
             <div class="kpi-top">
-              <span class="kpi-label">Bin 1 – Metal</span>
+              <span class="kpi-label">${isLive ? "Bin 1 – Metal Today" : "Bin 1 – Metal"}</span>
               <div class="kpi-icon kpi-icon-blue">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${showKpiValues ? m.metalCount.toLocaleString() : "—"}</div>
-            <div class="kpi-meta">${isLive ? kpiScopeBadge(3) : '<span class="badge badge-blue">FC-51 IR #3</span>'}</div>
+            <div class="kpi-value">${showKpiValues ? kpiMetal.toLocaleString() : "—"}</div>
+            <div class="kpi-meta">${isLive ? '<span class="badge badge-blue">Field 3 · Today</span>' : '<span class="badge badge-blue">FC-51 IR #3</span>'}</div>
           </article>
 
           <article class="kpi-card kpi-card--other">
             <div class="kpi-top">
-              <span class="kpi-label">Bin 2 – Other Recyclables</span>
+              <span class="kpi-label">${isLive ? "Bin 2 – Other Recyclables Today" : "Bin 2 – Other Recyclables"}</span>
               <div class="kpi-icon kpi-icon-green">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881L7.196 9.5"/><path d="M11 19h8.2a1.83 1.83 0 0 0 1.56-.89L19.53 15"/><path d="M9.34 5.81l1.1-1.89a1.83 1.83 0 0 1 3.1 0l3.94 6.84"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${showKpiValues ? m.otherCount.toLocaleString() : "—"}</div>
-            <div class="kpi-meta">${isLive ? kpiScopeBadge(2) : '<span class="badge badge-green">FC-51 IR #2</span>'}</div>
+            <div class="kpi-value">${showKpiValues ? kpiOther.toLocaleString() : "—"}</div>
+            <div class="kpi-meta">${isLive ? '<span class="badge badge-green">Field 2 · Today</span>' : '<span class="badge badge-green">FC-51 IR #2</span>'}</div>
           </article>
 
           <article class="kpi-card kpi-card--general">
             <div class="kpi-top">
-              <span class="kpi-label">Bin 3 – General Waste</span>
+              <span class="kpi-label">${isLive ? "Bin 3 – General Waste Today" : "Bin 3 – General Waste"}</span>
               <div class="kpi-icon kpi-icon-grey">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${showKpiValues ? m.generalCount.toLocaleString() : "—"}</div>
-            <div class="kpi-meta">${isLive ? kpiScopeBadge(1) : '<span class="badge badge-grey">FC-51 IR #1</span>'}</div>
+            <div class="kpi-value">${showKpiValues ? kpiGeneral.toLocaleString() : "—"}</div>
+            <div class="kpi-meta">${isLive ? '<span class="badge badge-grey">Field 1 · Today</span>' : '<span class="badge badge-grey">FC-51 IR #1</span>'}</div>
           </article>
 
           <article class="kpi-card kpi-card--rate">
@@ -458,7 +461,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
               </div>
             </div>
-            <div class="kpi-value">${showKpiValues ? `${m.recyclingRate}%` : "—"}</div>
+            <div class="kpi-value">${showKpiValues ? `${kpiRecyclingRate}%` : "—"}</div>
             <div class="kpi-meta"><span class="badge ${isLive && ui.isDelayed ? "badge-amber" : "badge-orange"}">${rateKpiBadge}</span></div>
           </article>
         </section>

@@ -683,10 +683,29 @@
       const stateSnap = await transaction.get(stateRef);
       const state = stateSnap.exists ? (stateSnap.data() || {}) : {};
       const oldFirstId = Number(state.firstEntryId);
-      const sameFirstId = Number.isFinite(firstEntryId) && Number.isFinite(oldFirstId) && firstEntryId === oldFirstId;
-      const firstTimestampChanged = sameFirstId && state.firstEntryAt && state.firstEntryAt !== firstEntryAt;
-      const entrySequenceMovedBack = Number.isFinite(firstEntryId) && Number.isFinite(oldFirstId) && firstEntryId < oldFirstId;
-      const resetDetected = Boolean(state.currentSessionId && (firstTimestampChanged || entrySequenceMovedBack));
+      const oldLastId = Number(state.lastEntryId);
+      const oldLastAtMs = Date.parse(state.lastEntryAt || "");
+      const newFirstAtMs = Date.parse(firstEntryAt);
+      const entrySequenceMovedBack =
+        Number.isFinite(firstEntryId) &&
+        Number.isFinite(oldLastId) &&
+        firstEntryId < oldLastId;
+      const channelWindowMovedForward =
+        Number.isFinite(oldLastAtMs) &&
+        Number.isFinite(newFirstAtMs) &&
+        newFirstAtMs > oldLastAtMs;
+      const firstEntryWasReplaced =
+        Number.isFinite(firstEntryId) &&
+        Number.isFinite(oldFirstId) &&
+        firstEntryId === oldFirstId &&
+        state.firstEntryAt &&
+        state.firstEntryAt !== firstEntryAt;
+      // A channel clear may keep ThingSpeak entry IDs increasing. Detect it when
+      // the new earliest retained feed is newer than the previous session's last feed.
+      const resetDetected = Boolean(
+        state.currentSessionId &&
+        (entrySequenceMovedBack || channelWindowMovedForward || firstEntryWasReplaced)
+      );
       const currentId = state.currentSessionId || "";
       const oldSessionRef = currentId ? sessionsRef.doc(currentId) : null;
       let oldSessionSnap = null;

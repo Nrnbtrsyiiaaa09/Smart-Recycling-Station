@@ -32,6 +32,7 @@
       latestEntryId: null,
       channelName: null,
       rawFeeds: [],
+      dailyStats: null,
       inductiveSensorStatus: {
         raw: "",
         label: "Sample Standby",
@@ -404,6 +405,7 @@
     SRS.state.telemetry.latestEntryId = null;
     SRS.state.telemetry.channelName = null;
     SRS.state.telemetry.rawFeeds = [];
+    SRS.state.telemetry.dailyStats = null;
     SRS.state.telemetry.inductiveSensorStatus = {
       raw: "0", count: 0, label: "0 detections", badgeClass: "badge-slate"
     };

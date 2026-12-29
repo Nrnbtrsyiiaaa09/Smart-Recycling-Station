@@ -640,6 +640,152 @@
     await db.collection("users").doc(uid).update(payload);
   }
 
+
+  function makeDateKey(date) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  }
+
+  // Persist session boundaries and summaries so clearing ThingSpeak does not erase
+  // previous sessions or today's accumulated totals.
+  async function syncStationSession({ channelId, feeds, dailyHistory }) {
+    if (!db) throw new Error("Firestore is not initialized.");
+    const cleanChannelId = String(channelId || "").trim();
+    if (!cleanChannelId) throw new Error("ThingSpeak Channel ID is required for session tracking.");
+    const orderedFeeds = Array.isArray(feeds) ? [...feeds].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)) : [];
+    if (!orderedFeeds.length) throw new Error("No ThingSpeak entries are available for session tracking.");
+
+    const first = orderedFeeds[0];
+    const latest = orderedFeeds[orderedFeeds.length - 1];
+    const firstEntryId = Number(first.entry_id);
+    const firstEntryAt = String(first.created_at || "");
+    const now = Date.now();
+    const countField = (feed, field) => Math.max(0, Math.round(Number.parseFloat(feed[field]) || 0));
+    const totals = orderedFeeds.reduce((sum, feed) => {
+      const general = countField(feed, "field1");
+      const other = countField(feed, "field2");
+      const metal = countField(feed, "field3");
+      sum.general += general;
+      sum.other += other;
+      sum.metal += metal;
+      sum.total += general + other + metal;
+      sum.recyclable += metal + other;
+      sum.batches += 1;
+      return sum;
+    }, { metal: 0, other: 0, general: 0, total: 0, recyclable: 0, batches: 0 });
+    totals.recyclingRate = totals.total > 0 ? ((totals.recyclable / totals.total) * 100).toFixed(1) : "0";
+
+    const stateRef = db.collection("stationState").doc(cleanChannelId);
+    const sessionsRef = db.collection("stationSessions");
+    const newSessionRef = sessionsRef.doc();
+    let activeSessionId = "";
+
+    await db.runTransaction(async (transaction) => {
+      const stateSnap = await transaction.get(stateRef);
+      const state = stateSnap.exists ? (stateSnap.data() || {}) : {};
+      const oldFirstId = Number(state.firstEntryId);
+      const sameFirstId = Number.isFinite(firstEntryId) && Number.isFinite(oldFirstId) && firstEntryId === oldFirstId;
+      const firstTimestampChanged = sameFirstId && state.firstEntryAt && state.firstEntryAt !== firstEntryAt;
+      const entrySequenceMovedBack = Number.isFinite(firstEntryId) && Number.isFinite(oldFirstId) && firstEntryId < oldFirstId;
+      const resetDetected = Boolean(state.currentSessionId && (firstTimestampChanged || entrySequenceMovedBack));
+      const currentId = state.currentSessionId || "";
+      const oldSessionRef = currentId ? sessionsRef.doc(currentId) : null;
+      let oldSessionSnap = null;
+      let currentSessionSnap = null;
+
+      if (resetDetected && oldSessionRef) {
+        oldSessionSnap = await transaction.get(oldSessionRef);
+      } else if (currentId && oldSessionRef) {
+        currentSessionSnap = await transaction.get(oldSessionRef);
+      }
+
+      if (resetDetected || !currentId || (currentSessionSnap && !currentSessionSnap.exists)) {
+        if (resetDetected && oldSessionSnap && oldSessionSnap.exists) {
+          transaction.set(oldSessionRef, {
+            status: "completed",
+            endedAtMs: Number(state.lastSeenAtMs) || now,
+            updatedAtMs: now
+          }, { merge: true });
+        }
+        activeSessionId = newSessionRef.id;
+        transaction.set(newSessionRef, {
+          channelId: cleanChannelId,
+          status: "active",
+          startAtMs: Date.parse(firstEntryAt) || now,
+          endAtMs: Date.parse(latest.created_at) || now,
+          firstEntryId: first.entry_id,
+          firstEntryAt,
+          lastEntryId: latest.entry_id,
+          lastEntryAt: latest.created_at,
+          totals,
+          dailyHistory: Array.isArray(dailyHistory) ? dailyHistory : [],
+          updatedAtMs: now
+        });
+      } else {
+        activeSessionId = currentId;
+        transaction.set(oldSessionRef, {
+          channelId: cleanChannelId,
+          status: "active",
+          endAtMs: Date.parse(latest.created_at) || now,
+          lastEntryId: latest.entry_id,
+          lastEntryAt: latest.created_at,
+          totals,
+          dailyHistory: Array.isArray(dailyHistory) ? dailyHistory : [],
+          updatedAtMs: now
+        }, { merge: true });
+      }
+
+      transaction.set(stateRef, {
+        channelId: cleanChannelId,
+        currentSessionId: activeSessionId,
+        firstEntryId: first.entry_id,
+        firstEntryAt,
+        lastEntryId: latest.entry_id,
+        lastEntryAt: latest.created_at,
+        lastSeenAtMs: now,
+        updatedAtMs: now
+      }, { merge: true });
+    });
+
+    const sessionSnapshot = await sessionsRef.where("channelId", "==", cleanChannelId).get();
+    const sessions = sessionSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    sessions.sort((a, b) => Number(b.startAtMs || 0) - Number(a.startAtMs || 0));
+    const currentSession = sessions.find((session) => session.id === activeSessionId) || null;
+
+    const dailyMap = new Map();
+    sessions.forEach((session) => {
+      (Array.isArray(session.dailyHistory) ? session.dailyHistory : []).forEach((day) => {
+        if (!day || !day.dateKey) return;
+        const entry = dailyMap.get(day.dateKey) || {
+          dateKey: day.dateKey, dateLabel: day.dateLabel || day.dateKey,
+          metal: 0, other: 0, general: 0, total: 0, recyclable: 0, batches: 0
+        };
+        entry.metal += Number(day.metal) || 0;
+        entry.other += Number(day.other) || 0;
+        entry.general += Number(day.general) || 0;
+        entry.total += Number(day.total) || 0;
+        entry.recyclable += Number(day.recyclable) || 0;
+        entry.batches += Number(day.batches) || 0;
+        dailyMap.set(day.dateKey, entry);
+      });
+    });
+    const combinedDailyHistory = Array.from(dailyMap.values())
+      .map((day) => ({ ...day, recyclingRate: day.total > 0 ? ((day.recyclable / day.total) * 100).toFixed(1) : "0" }))
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    const todayKey = makeDateKey(new Date());
+    const dailyTotals = combinedDailyHistory.find((day) => day.dateKey === todayKey) || {
+      dateKey: todayKey, dateLabel: new Date().toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }),
+      metal: 0, other: 0, general: 0, total: 0, recyclable: 0, batches: 0, recyclingRate: "0"
+    };
+
+    return {
+      currentSession,
+      sessionTotals: currentSession?.totals || totals,
+      sessionHistory: sessions,
+      dailyTotals,
+      dailyHistory: combinedDailyHistory
+    };
+  }
+
   window.SRS.firebase = {
     CONFIG_STORAGE_KEY,
     parseFirebaseConfigInput,
@@ -663,6 +809,7 @@
     deleteAlert,
     subscribeUsers,
     createUserAccount,
-    updateUserProfile
+    updateUserProfile,
+    syncStationSession
   };
 })();

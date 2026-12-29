@@ -33,6 +33,7 @@
       channelName: null,
       rawFeeds: [],
       dailyStats: null,
+      dailyHistory: [],
       inductiveSensorStatus: {
         raw: "",
         label: "Sample Standby",
@@ -406,6 +407,7 @@
     SRS.state.telemetry.channelName = null;
     SRS.state.telemetry.rawFeeds = [];
     SRS.state.telemetry.dailyStats = null;
+    SRS.state.telemetry.dailyHistory = [];
     SRS.state.telemetry.inductiveSensorStatus = {
       raw: "0", count: 0, label: "0 detections", badgeClass: "badge-slate"
     };
@@ -481,6 +483,7 @@
     SRS.state.telemetry.channelName = tsData.channelName;
     SRS.state.telemetry.rawFeeds = tsData.feeds || [];
     SRS.state.telemetry.dailyStats = tsData.dailyTotals || null;
+    SRS.state.telemetry.dailyHistory = tsData.dailyHistory || [];
     SRS.state.telemetry.inductiveSensorStatus = f.inductiveSensorStatus;
     SRS.state.station.thingspeak.status = `Connected (#${tsData.channelId})`;
   };

@@ -480,6 +480,7 @@
     SRS.state.telemetry.latestEntryId = tsData.latestEntryId;
     SRS.state.telemetry.channelName = tsData.channelName;
     SRS.state.telemetry.rawFeeds = tsData.feeds || [];
+    SRS.state.telemetry.dailyStats = tsData.dailyTotals || null;
     SRS.state.telemetry.inductiveSensorStatus = f.inductiveSensorStatus;
     SRS.state.station.thingspeak.status = `Connected (#${tsData.channelId})`;
   };

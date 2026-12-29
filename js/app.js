@@ -536,6 +536,12 @@
         days: 30,
         results: 8000
       });
+      const sessionData = await SRS.firebase.syncStationSession({
+        channelId,
+        feeds: tsData.feeds,
+        dailyHistory: tsData.dailyHistory
+      });
+      Object.assign(tsData, sessionData);
       lastTsData = tsData;
       SRS.applyThingSpeakData(tsData);
       await evaluateLiveThresholdAlerts(tsData);

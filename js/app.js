@@ -217,7 +217,7 @@
     const warn = Number(thresholds?.warningCount) || 6;
     const crit = Number(thresholds?.criticalCount) || 10;
     const cycleTag = cycleNumber ? `cycle-${cycleNumber}` : "live";
-    const cycleLabel = cycleNumber ? `Cycle #${cycleNumber}` : "the current cycle";
+    const cycleLabel = cycleNumber ? `Batch #${cycleNumber}` : "the current uploaded batch";
     const tsLabel = formattedTime || "Live Sync";
     const candidates = [];
 
@@ -728,7 +728,7 @@
           ]);
           (SRS.state.cycles.allCycles || []).forEach((c) => {
             rows.push([
-              `Cycle #${c.cycleNumber}`,
+              `Batch #${c.cycleNumber}`,
               c.status,
               c.startTime,
               c.endTime,

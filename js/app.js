@@ -3,7 +3,7 @@
 
   const SRS = (global.SRS = global.SRS || {});
 
-  const AUTO_REFRESH_INTERVAL_MS = 20000; // 20 seconds (matches ThingSpeak upload interval)
+  const AUTO_REFRESH_INTERVAL_MS = 20000; // Dashboard checks ThingSpeak every 20s; firmware uploads a batch every 120s.
   const ADMIN_SECTIONS = new Set(["user-management", "settings"]);
   let autoRefreshTimerId = null;
   let isRequestInFlight = false;
@@ -217,7 +217,7 @@
     const warn = Number(thresholds?.warningCount) || 6;
     const crit = Number(thresholds?.criticalCount) || 10;
     const cycleTag = cycleNumber ? `cycle-${cycleNumber}` : "live";
-    const cycleLabel = cycleNumber ? `Cycle #${cycleNumber}` : "the current cycle";
+    const cycleLabel = cycleNumber ? `Batch #${cycleNumber}` : "the current uploaded batch";
     const tsLabel = formattedTime || "Live Sync";
     const candidates = [];
 
@@ -429,7 +429,7 @@
             ? `ThingSpeak: Delayed (#${station.thingspeak.channelId}) · ${freshness.ageLabel}`
             : freshness && freshness.isStale
               ? `ThingSpeak: Stale (#${station.thingspeak.channelId}) · ${freshness.ageLabel}`
-              : `ThingSpeak: Live (#${station.thingspeak.channelId}) · 20s`;
+              : `ThingSpeak: Live (#${station.thingspeak.channelId}) · firmware batch 120s`;
       } else {
         sidebarCloud.textContent = "ThingSpeak: Sample Mode";
       }
@@ -720,15 +720,15 @@
             "StartTime",
             "EndTime",
             "Uploads",
-            "Bin 1 - Metal",
-            "Bin 2 - Other Recyclables",
-            "Bin 3 - General Waste",
+            "Bin 3 - General Waste (Field 1)",
+            "Bin 2 - Other Recyclables (Field 2)",
+            "Bin 1 - Metal (Field 3)",
             "TotalItems",
             "RecyclingRatePercent"
           ]);
           (SRS.state.cycles.allCycles || []).forEach((c) => {
             rows.push([
-              `Cycle #${c.cycleNumber}`,
+              `Batch #${c.cycleNumber}`,
               c.status,
               c.startTime,
               c.endTime,
@@ -746,11 +746,11 @@
           rows.push([
             "EntryID",
             "CreatedAt",
-            "Bin 1 - Metal",
-            "Bin 2 - Other Recyclables",
-            "Bin 3 - General Waste",
-            "M18_Field4_Raw",
-            "M18_Status"
+            "Bin 3 - General Waste (Field 1)",
+            "Bin 2 - Other Recyclables (Field 2)",
+            "Bin 1 - Metal (Field 3)",
+            "M18_Field4_Detection_Count",
+            "M18_Detection_Label"
           ]);
           (SRS.state.telemetry.rawFeeds || []).forEach((f) => {
             rows.push([
@@ -1072,7 +1072,7 @@
       return {
         stationName: document.getElementById("cfg-station-name").value.trim(),
         location: document.getElementById("cfg-station-location").value.trim(),
-        sampleIntervalSec: Number(document.getElementById("cfg-interval").value) || 20,
+        sampleIntervalSec: Number(document.getElementById("cfg-interval").value) || 120,
         channelId: document.getElementById("cfg-ts-channel").value.trim(),
         readKey: document.getElementById("cfg-ts-read").value.trim(),
         warningCount: warnVal,

@@ -11,43 +11,14 @@
   }
 
   /**
-   * Interprets Field 4 (M18 Inductive Sensor):
-   * 1 = Metal Detected, 0 = Standby (No Metal)
+   * Field 4 is an M18 inductive detection-event counter, not a binary status.
    */
   function formatInductiveStatus(raw) {
     if (raw === null || raw === undefined || String(raw).trim() === "") {
-      return {
-        raw: "",
-        isDetected: false,
-        label: "Unavailable",
-        badgeClass: "badge-slate"
-      };
+      return { raw: "", count: null, label: "Unavailable", badgeClass: "badge-slate" };
     }
-
-    const text = String(raw).trim();
-    if (text === "1") {
-      return {
-        raw: "1",
-        isDetected: true,
-        label: "Metal Detected",
-        badgeClass: "badge-teal"
-      };
-    }
-    if (text === "0") {
-      return {
-        raw: "0",
-        isDetected: false,
-        label: "Standby (No Metal)",
-        badgeClass: "badge-slate"
-      };
-    }
-
-    return {
-      raw: text,
-      isDetected: false,
-      label: `Status: ${text}`,
-      badgeClass: "badge-amber"
-    };
+    const count = Math.max(0, Math.round(parseNumericField(raw, 0)));
+    return { raw: String(count), count, label: `${count} detection${count === 1 ? "" : "s"}`, badgeClass: count > 0 ? "badge-teal" : "badge-slate" };
   }
 
   function formatShortTime(isoString) {
@@ -100,155 +71,58 @@
   }
 
   /**
-   * Groups chronological ThingSpeak feeds into 2-minute counting cycles.
-   * A new cycle begins whenever any cumulative bin counter resets (drops below the previous reading).
+   * One successful firmware upload is one counting batch. Counters reset only
+   * after HTTP 200; failed uploads retain counts for the next successful batch.
    */
   function analyzeCycles(allFeeds) {
-    const completedCycles = [];
-    let currentEntries = [];
-
-    function finalizeCycle(entries, cycleNumber, isCompleted) {
-      const first = entries[0];
-      const last = entries[entries.length - 1];
-      const total = last.f1 + last.f2 + last.f3;
-      const recyclingRate = total > 0 ? (((last.f1 + last.f2) / total) * 100).toFixed(1) : "0";
-      const elapsedSec = Math.max(
-        0,
-        Math.round((Date.parse(last.created_at) - Date.parse(first.created_at)) / 1000)
-      );
-      const expectedReadings = 6; // 6 uploads x 20s = 120s cycle
-      const progressPercent = isCompleted
-        ? 100
-        : Math.min(100, Math.round((entries.length / expectedReadings) * 100));
-
+    const completedCycles = allFeeds.map((feed, index) => {
+      const general = Math.max(0, Math.round(parseNumericField(feed.field1, 0)));
+      const other = Math.max(0, Math.round(parseNumericField(feed.field2, 0)));
+      const metal = Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
+      const inductiveCount = Math.max(0, Math.round(parseNumericField(feed.field4, 0)));
+      const total = general + other + metal;
+      const recyclingRate = total > 0 ? (((metal + other) / total) * 100).toFixed(1) : "0";
+      const previous = allFeeds[index - 1];
+      const elapsedSec = previous ? Math.max(0, Math.round((Date.parse(feed.created_at) - Date.parse(previous.created_at)) / 1000)) : null;
       return {
-        cycleNumber,
-        label: isCompleted ? `Cycle ${cycleNumber}` : `Cycle ${cycleNumber} (Live)`,
-        isCompleted,
-        status: isCompleted ? "Completed" : "In Progress",
-        metal: last.f1,
-        other: last.f2,
-        general: last.f3,
-        total,
-        recyclingRate,
-        readingCount: entries.length,
-        expectedReadings,
-        progressPercent,
-        elapsedSec,
-        startEntryId: first.entry_id,
-        endEntryId: last.entry_id,
-        startTime: first.created_at,
-        endTime: last.created_at,
-        timeWindow: `${formatTimeOnly(first.created_at)} – ${formatTimeOnly(last.created_at)}`,
-        hasData: true
+        cycleNumber: index + 1, label: `Batch ${index + 1}`, isCompleted: true, status: "Uploaded",
+        metal, other, general, inductiveCount, total, recyclingRate,
+        readingCount: 1, expectedReadings: 1, progressPercent: 100, elapsedSec,
+        startEntryId: feed.entry_id, endEntryId: feed.entry_id,
+        startTime: feed.created_at, endTime: feed.created_at,
+        timeWindow: formatTimeOnly(feed.created_at), hasData: true
       };
-    }
-
-    allFeeds.forEach((feed) => {
-      const f1 = Math.max(0, Math.round(parseNumericField(feed.field1, 0)));
-      const f2 = Math.max(0, Math.round(parseNumericField(feed.field2, 0)));
-      const f3 = Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
-
-      if (currentEntries.length > 0) {
-        const prev = currentEntries[currentEntries.length - 1];
-        const prevTs = Date.parse(prev.created_at);
-        const currTs = Date.parse(feed.created_at);
-        const cycleStartTs = Date.parse(currentEntries[0].created_at);
-        const gapSincePrevMs =
-          Number.isFinite(prevTs) && Number.isFinite(currTs) ? currTs - prevTs : 0;
-        const elapsedFromCycleStartMs =
-          Number.isFinite(cycleStartTs) && Number.isFinite(currTs) ? currTs - cycleStartTs : 0;
-
-        const isCounterReset = f1 < prev.f1 || f2 < prev.f2 || f3 < prev.f3;
-        const isCycleBoundary =
-          isCounterReset ||
-          gapSincePrevMs >= 120000 ||
-          elapsedFromCycleStartMs >= 135000 ||
-          (currentEntries.length >= 6 && elapsedFromCycleStartMs >= 115000);
-
-        if (isCycleBoundary) {
-          completedCycles.push(finalizeCycle(currentEntries, completedCycles.length + 1, true));
-          currentEntries = [];
-        }
-      }
-
-      currentEntries.push({
-        entry_id: feed.entry_id,
-        created_at: feed.created_at,
-        f1,
-        f2,
-        f3,
-        f4: feed.field4
-      });
     });
-
-    const currentCycle =
-      currentEntries.length > 0
-        ? finalizeCycle(currentEntries, completedCycles.length + 1, false)
-        : null;
-
-    const allCycles = currentCycle ? [...completedCycles, currentCycle] : [...completedCycles];
-    const cycles7 = completedCycles.slice(-7);
-    const cycles30 = completedCycles.slice(-30);
-    const cycleChartData = completedCycles.slice(-12);
-
-    return {
-      completedCycles,
-      currentCycle,
-      allCycles,
-      cycles7,
-      cycles30,
-      cycleChartData
-    };
+    return { completedCycles, currentCycle: null, allCycles: completedCycles,
+      cycles7: completedCycles.slice(-7), cycles30: completedCycles.slice(-30),
+      cycleChartData: completedCycles.slice(-12) };
   }
 
   function buildHourlyActivity(feeds) {
     const byHour = new Map();
-
     feeds.forEach((feed) => {
       const date = new Date(feed.created_at);
       if (Number.isNaN(date.getTime())) return;
-      const hourNum = date.getHours();
-      const label = `${String(hourNum).padStart(2, "0")}:00`;
-      const prev = byHour.get(label) || 0;
-      byHour.set(label, prev + 1);
+      const label = `${String(date.getHours()).padStart(2, "0")}:00`;
+      const items = Math.max(0, Math.round(parseNumericField(feed.field1, 0))) +
+        Math.max(0, Math.round(parseNumericField(feed.field2, 0))) +
+        Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
+      byHour.set(label, (byHour.get(label) || 0) + items);
     });
-
-    return Array.from(byHour.entries())
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([hour, count]) => ({ hour, count }));
+    return Array.from(byHour.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([hour, count]) => ({ hour, count }));
   }
 
   function buildRecentActivity(feeds) {
-    const newest = feeds.slice(-6).reverse();
-    return newest.map((feed) => {
-      const f1 = Math.max(0, Math.round(parseNumericField(feed.field1, 0)));
-      const f2 = Math.max(0, Math.round(parseNumericField(feed.field2, 0)));
-      const f3 = Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
-      const total = f1 + f2 + f3;
-      const inductiveStatus = formatInductiveStatus(feed.field4);
-
-      let binId = "other";
-      let binName = "ThingSpeak Telemetry";
-
-      if (inductiveStatus.isDetected || (f1 >= f2 && f1 >= f3 && f1 > 0)) {
-        binId = "metal";
-        binName = "Bin 1 – Metal";
-      } else if (f2 >= f1 && f2 >= f3 && f2 > 0) {
-        binId = "other";
-        binName = "Bin 2 – Other Recyclables";
-      } else if (f3 > 0) {
-        binId = "general";
-        binName = "Bin 3 – General Waste";
-      }
-
+    return feeds.slice(-6).reverse().map((feed) => {
+      const general = Math.max(0, Math.round(parseNumericField(feed.field1, 0)));
+      const other = Math.max(0, Math.round(parseNumericField(feed.field2, 0)));
+      const metal = Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
+      const total = general + other + metal;
+      const inductive = formatInductiveStatus(feed.field4);
       return {
-        id: `TS-${feed.entry_id}`,
-        binId,
-        binName,
-        item: `Entry #${feed.entry_id} · Bin 1: ${f1} · Bin 2: ${f2} · Bin 3: ${f3} · Total: ${total}`,
-        sensor: `M18 Inductive Sensor: ${inductiveStatus.label}`,
-        time: formatShortTime(feed.created_at)
+        id: `TS-${feed.entry_id}`, binId: "general", binName: "Counting Period Upload",
+        item: `Entry #${feed.entry_id} · General: ${general} · Other: ${other} · Metal: ${metal} · Total: ${total}`,
+        sensor: `M18 Inductive detections: ${inductive.label}`, time: formatShortTime(feed.created_at)
       };
     });
   }
@@ -313,22 +187,13 @@
       }
 
       const latest = allFeeds[allFeeds.length - 1];
-      const bin1Count = Math.max(0, Math.round(parseNumericField(latest.field1, 0)));
-      const bin2Count = Math.max(0, Math.round(parseNumericField(latest.field2, 0)));
-      const bin3Count = Math.max(0, Math.round(parseNumericField(latest.field3, 0)));
-      const totalItems = bin1Count + bin2Count + bin3Count;
-      const recyclingRate =
-        totalItems > 0 ? (((bin1Count + bin2Count) / totalItems) * 100).toFixed(1) : "0";
+      const generalCount = Math.max(0, Math.round(parseNumericField(latest.field1, 0)));
+      const otherCount = Math.max(0, Math.round(parseNumericField(latest.field2, 0)));
+      const metalCount = Math.max(0, Math.round(parseNumericField(latest.field3, 0)));
       const inductiveSensorStatus = formatInductiveStatus(latest.field4);
-
-      const latestFields = {
-        bin1Count,
-        bin2Count,
-        bin3Count,
-        totalItems,
-        recyclingRate,
-        inductiveSensorStatus
-      };
+      const totalItems = generalCount + otherCount + metalCount;
+      const recyclingRate = totalItems > 0 ? (((metalCount + otherCount) / totalItems) * 100).toFixed(1) : "0";
+      const latestFields = { generalCount, otherCount, metalCount, totalItems, recyclingRate, inductiveSensorStatus };
 
       const cycles = analyzeCycles(allFeeds);
       const hourlyActivity = buildHourlyActivity(allFeeds);
@@ -340,6 +205,7 @@
         field1: Math.max(0, Math.round(parseNumericField(feed.field1, 0))),
         field2: Math.max(0, Math.round(parseNumericField(feed.field2, 0))),
         field3: Math.max(0, Math.round(parseNumericField(feed.field3, 0))),
+        field4: Math.max(0, Math.round(parseNumericField(feed.field4, 0))),
         field4Status: formatInductiveStatus(feed.field4)
       }));
 

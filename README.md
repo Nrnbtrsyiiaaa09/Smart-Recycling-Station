@@ -7,8 +7,8 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 ## Project Objectives
 
 - Monitor real-time item insertions across three separate compartments: **Bin 1 – Metal**, **Bin 2 – Other Recyclables**, and **Bin 3 – General Waste**.
-- Visualize 2-minute hardware counting cycles, inductive metal detection events, historical cycle-by-cycle performance, and **SDG 11 Target 11.6** campus recyclable diversion metrics (count-based, without misleading weight or fill-percentage estimates).
-- Trigger and persist live count-based threshold alerts (**Warning: 6 items**, **Critical: 10 items** per 2-minute cycle, configurable by Admins).
+- Visualize 2-minute firmware counting batches, inductive detection-event counts, historical uploaded-batch performance, and **SDG 11 Target 11.6** campus recyclable diversion metrics (count-based, without misleading weight or fill-percentage estimates).
+- Trigger and persist live count-based threshold alerts (**Warning: 6 items**, **Critical: 10 items** per uploaded counting batch (normally every 2 minutes), configurable by Admins).
 - Enforce role-based access (`Admin` and `Staff`) with Firebase Authentication and Cloud Firestore Security Rules while keeping an isolated **Offline Sample Telemetry Preview** for demonstrations.
 
 ---
@@ -19,8 +19,8 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 - **Role-Based Access Control (RBAC)**:
   - **Admin**: Full access to all 6 dashboard views, manages users (`users/{uid}`), configures station parameters, ThingSpeak channel settings, and thresholds (`settings/station`), and manages/deletes alerts.
   - **Staff**: Access to `Overview`, `Bin Monitoring`, `Analytics`, and `Alerts`; reads station settings (`settings/station`), records new live threshold alerts, and acknowledges/resolves alerts (`alerts/{alertId}`) with audit attribution.
-- **Live ThingSpeak Polling (Every 20 Seconds)**: Retrieves Fields 1–4 (`days=30&results=8000` with `entry_id` deduplication) and evaluates count-based thresholds on every sync.
-- **2-Minute Counting Cycle Analytics**: Detects both counter resets and timestamp/duration cycle boundaries cleanly, displays live cycle upload progress (`uploads / 6`), and renders responsive SVG bar, donut, and hourly charts (`js/charts.js`).
+- **Dashboard Polling (Every 20 Seconds)**: The dashboard checks ThingSpeak for new entries every 20 seconds. The ESP8266 firmware uploads a counting batch every 120 seconds (`days=30&results=8000` with `entry_id` deduplication).
+- **2-Minute Counting Cycle Analytics**: Treats each successful ThingSpeak entry as one uploaded counting batch. The ESP8266 resets counters only after a successful HTTP 200 response; failed uploads retain counts for the next attempt. and renders responsive SVG bar, donut, and hourly charts (`js/charts.js`).
 - **Offline Sample Telemetry Preview**: Strictly isolated from Firestore and Live ThingSpeak; clears any prior session's ThingSpeak credentials before entering preview mode.
 
 ---
@@ -29,10 +29,10 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 
 | ThingSpeak Field | Dashboard Compartment | Sensor / Role |
 |---|---|---|
-| **Field 1** | `Bin 1 – Metal` | M18 Inductive (`D5 / GPIO14`) + FC-51 IR #1 (`D1 / GPIO5`) item count |
-| **Field 2** | `Bin 2 – Other Recyclables` | FC-51 IR #2 (`D2 / GPIO4`) item count |
-| **Field 3** | `Bin 3 – General Waste` | FC-51 IR #3 (`D6 / GPIO12`) item count |
-| **Field 4** | `M18 Inductive Sensor` | Metal detection status (`1` = `Metal Detected`, `0` = `Standby (No Metal)`) |
+| **Field 1** | `Bin 3 – General Waste` | FC-51 IR #1 (`D2`) item count |
+| **Field 2** | `Bin 2 – Other Recyclables` | FC-51 IR #2 (`D3`) item count |
+| **Field 3** | `Bin 1 – Metal` | FC-51 IR #3 (`D4`) item count |
+| **Field 4** | `M18 Inductive Sensor Detection Count` | Number of inductive detection events in the uploaded counting batch (`D5`) |
 
 ---
 
@@ -74,7 +74,7 @@ Smart-Recycling-Station/
 │   ├── thingspeak.js   # ThingSpeak Channel Read API client, deduplication & 2-min cycle analysis
 │   ├── charts.js       # Dependency-free responsive SVG charts with ResizeObserver & tooltips
 │   ├── views.js        # HTML template renderers and RBAC views for all 6 sections
-│   └── app.js          # Auth flow, role guards, 20s polling, live alert generation & UI handlers
+│   └── app.js          # Auth flow, role guards, 20s dashboard polling, live alert generation & UI handlers
 ├── firestore.rules     # Reference Cloud Firestore Security Rules for Admin/Staff RBAC
 ├── firebase.json       # Firebase Hosting config (public root & strict ignore exclusions)
 ├── .firebaserc         # Firebase project alias (smart-recycling-station-iot)

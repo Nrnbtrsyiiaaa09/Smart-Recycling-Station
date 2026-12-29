@@ -150,26 +150,26 @@
     ],
 
     history7c: [
-      { label: "Cycle 1", metal: 52, other: 74, general: 41 },
-      { label: "Cycle 2", metal: 61, other: 82, general: 45 },
-      { label: "Cycle 3", metal: 58, other: 79, general: 38 },
-      { label: "Cycle 4", metal: 67, other: 91, general: 49 },
-      { label: "Cycle 5", metal: 73, other: 98, general: 52 },
-      { label: "Cycle 6", metal: 49, other: 68, general: 36 },
-      { label: "Cycle 7", metal: 68, other: 94, general: 51 }
+      { label: "Batch 1", metal: 52, other: 74, general: 41 },
+      { label: "Batch 2", metal: 61, other: 82, general: 45 },
+      { label: "Batch 3", metal: 58, other: 79, general: 38 },
+      { label: "Batch 4", metal: 67, other: 91, general: 49 },
+      { label: "Batch 5", metal: 73, other: 98, general: 52 },
+      { label: "Batch 6", metal: 49, other: 68, general: 36 },
+      { label: "Batch 7", metal: 68, other: 94, general: 51 }
     ],
 
     history30c: [
-      { label: "Cycle 1", metal: 45, other: 62, general: 33 },
-      { label: "Cycle 2", metal: 50, other: 70, general: 39 },
-      { label: "Cycle 3", metal: 54, other: 68, general: 42 },
-      { label: "Cycle 4", metal: 52, other: 74, general: 41 },
-      { label: "Cycle 5", metal: 61, other: 82, general: 45 },
-      { label: "Cycle 6", metal: 58, other: 79, general: 38 },
-      { label: "Cycle 7", metal: 67, other: 91, general: 49 },
-      { label: "Cycle 8", metal: 73, other: 98, general: 52 },
-      { label: "Cycle 9", metal: 49, other: 68, general: 36 },
-      { label: "Cycle 10", metal: 68, other: 94, general: 51 }
+      { label: "Batch 1", metal: 45, other: 62, general: 33 },
+      { label: "Batch 2", metal: 50, other: 70, general: 39 },
+      { label: "Batch 3", metal: 54, other: 68, general: 42 },
+      { label: "Batch 4", metal: 52, other: 74, general: 41 },
+      { label: "Batch 5", metal: 61, other: 82, general: 45 },
+      { label: "Batch 6", metal: 58, other: 79, general: 38 },
+      { label: "Batch 7", metal: 67, other: 91, general: 49 },
+      { label: "Batch 8", metal: 73, other: 98, general: 52 },
+      { label: "Batch 9", metal: 49, other: 68, general: 36 },
+      { label: "Batch 10", metal: 68, other: 94, general: 51 }
     ],
 
     hourlyActivity: [
@@ -188,7 +188,7 @@
         binId: "metal",
         binName: "Bin 1 – Metal",
         item: "Aluminium beverage can detected",
-        sensor: "M18 Inductive Sensor + FC-51 IR #1",
+        sensor: "FC-51 IR #3 (Bin 1 – Metal); M18 counts detections separately",
         time: "2 mins ago"
       },
       {
@@ -220,7 +220,7 @@
         binId: "metal",
         binName: "Bin 1 – Metal",
         item: "Tin food can detected",
-        sensor: "M18 Inductive Sensor + FC-51 IR #1",
+        sensor: "FC-51 IR #3 (Bin 1 – Metal); M18 counts detections separately",
         time: "51 mins ago"
       }
     ],
@@ -256,7 +256,7 @@
         severity: "info",
         title: "WeMos D1 R2 ESP8266 Sample Heartbeat",
         message: "Controller diagnostics simulated in offline sample preview mode.",
-        binName: "WeMos D1 R2 · GPIO14/D1/D2/D6",
+        binName: "WeMos D1 R2 · D2/D3/D4/D5",
         timestamp: "Sample · 4 hours ago",
         acknowledged: true,
         resolved: false

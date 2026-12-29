@@ -32,5 +32,8 @@
       "**/secrets.h",
       "**/arduino_secrets.h"
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
   }
 }

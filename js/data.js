@@ -233,7 +233,7 @@
         source: "sample",
         severity: "warning",
         title: "Other Recyclables Bin Above Warning Count (8 items)",
-        message: "FC-51 IR #2 sample count reached 8 items in the active cycle (above 6-item warning threshold).",
+        message: "FC-51 IR #2 sample count reached 8 items in the current uploaded batch (above 6-item warning threshold).",
         binName: "Bin 2 – Other Recyclables",
         timestamp: "Sample · 12 mins ago",
         acknowledged: false,
@@ -244,7 +244,7 @@
         source: "sample",
         severity: "critical",
         title: "Metal Bin Critical Count Sample (11 items)",
-        message: "Sample demonstration log: Bin 1 – Metal exceeded 10 items per 2-minute cycle.",
+        message: "Sample demonstration log: Bin 1 – Metal exceeded 10 items per uploaded counting batch.",
         binName: "Bin 1 – Metal",
         timestamp: "Sample · 2 hours ago",
         acknowledged: true,
@@ -597,7 +597,7 @@
       (freshness.status === "stale" || (freshness.status === "unknown" && freshness.isStale));
     const liveAttentionBins = isConfirmedLive ? attentionBins : [];
 
-    // SDG 11.6 diversion metrics across completed + active cycles in live mode
+    // SDG 11.6 diversion metrics across completed uploaded batches in live mode
     const allCycles = SRS.state.cycles.allCycles || [];
     const sdgMetalTotal = telemetry.hasLiveData && allCycles.length > 0
       ? allCycles.reduce((acc, c) => acc + (c.metal || 0), 0)

@@ -8,7 +8,7 @@ A responsive web-based IoT monitoring dashboard built for **BIW33803 (SDG 11 Tar
 
 - Monitor real-time item insertions across three separate compartments: **Bin 1 – Metal**, **Bin 2 – Other Recyclables**, and **Bin 3 – General Waste**.
 - Visualize 2-minute hardware counting cycles, inductive metal detection events, historical cycle-by-cycle performance, and **SDG 11 Target 11.6** campus recyclable diversion metrics (count-based, without misleading weight or fill-percentage estimates).
-- Trigger and persist live count-based threshold alerts (**Warning: 6 items**, **Critical: 10 items** per 2-minute cycle, configurable by Admins).
+- Trigger and persist live count-based threshold alerts (**Warning: 6 items**, **Critical: 10 items** per uploaded counting batch (normally every 2 minutes), configurable by Admins).
 - Enforce role-based access (`Admin` and `Staff`) with Firebase Authentication and Cloud Firestore Security Rules while keeping an isolated **Offline Sample Telemetry Preview** for demonstrations.
 
 ---

@@ -426,7 +426,7 @@
               </div>
             </div>
             <div class="kpi-value">${showKpiValues ? m.metalCount.toLocaleString() : "—"}</div>
-            <div class="kpi-meta">${isLive ? kpiScopeBadge(1) : '<span class="badge badge-blue">M18 Inductive</span>'}</div>
+            <div class="kpi-meta">${isLive ? kpiScopeBadge(3) : '<span class="badge badge-blue">FC-51 IR #3</span>'}</div>
           </article>
 
           <article class="kpi-card kpi-card--other">
@@ -448,7 +448,7 @@
               </div>
             </div>
             <div class="kpi-value">${showKpiValues ? m.generalCount.toLocaleString() : "—"}</div>
-            <div class="kpi-meta">${isLive ? kpiScopeBadge(3) : '<span class="badge badge-grey">FC-51 IR #3</span>'}</div>
+            <div class="kpi-meta">${isLive ? kpiScopeBadge(1) : '<span class="badge badge-grey">FC-51 IR #1</span>'}</div>
           </article>
 
           <article class="kpi-card kpi-card--rate">
@@ -467,8 +467,8 @@
           <article class="card card-chart">
             <div class="card-header">
               <div>
-                <h2 class="card-title">2-Minute Cycle Analytics</h2>
-                <p class="card-subtitle">${isLive ? `Final counts of completed 2-minute cycles${curCycle ? ` (${ui.isConfirmedLive ? `active Cycle #${curCycle.cycleNumber}` : `latest Cycle #${curCycle.cycleNumber}`} excluded until completed)` : ""}` : "Final accumulated counts across sample 2-minute cycles"}</p>
+                <h2 class="card-title">Counting Period Analytics</h2>
+                <p class="card-subtitle">${isLive ? `Final counts from successfully uploaded counting batches${curCycle ? ` (${ui.isConfirmedLive ? `active Cycle #${curCycle.cycleNumber}` : `latest Cycle #${curCycle.cycleNumber}`} excluded until completed)` : ""}` : "Final accumulated counts across sample 2-minute cycles"}</p>
               </div>
               <div class="segmented-control" role="group" aria-label="Chart cycle range">
                 <button class="segment-btn ${chartRange === "7c" ? "active" : ""}" data-chart-range="7c">7 Cycles</button>
@@ -557,7 +557,7 @@
                 <div class="stat-mini-value" style="font-size:12.5px;">${isLive ? `Entry #${esc(telemetry.latestEntryId)} · ${esc(telemetry.lastSyncedAt || "Unknown")}` : (station.thingspeak.channelId ? `ThingSpeak (#${esc(station.thingspeak.channelId)})` : "Not Configured")}</div>
               </div>
               <div>
-                <div class="stat-mini-label">M18 Inductive Sensor (Field 4)</div>
+                <div class="stat-mini-label">M18 Inductive Sensor – Detection Count (Field 4)</div>
                 <div class="stat-mini-value"><span class="badge ${esc(m.inductiveSensorStatus.badgeClass)}">${esc(m.inductiveSensorStatus.label)}</span></div>
               </div>
               <div>
@@ -767,7 +767,7 @@
 
       const topBannerHtml = ui.isConfirmedLive
         ? `<div class="notice-banner">
-            <span><strong>Live ThingSpeak Mode:</strong> Displaying confirmed live IR &amp; inductive sensor readings for the current 2-minute cycle (auto-refresh every 20s).</span>
+            <span><strong>Live ThingSpeak Mode:</strong> Displaying the latest successful counting batch (firmware upload interval: 120s; dashboard checks every 20s).</span>
             <span class="badge badge-green">Live Hardware Feed</span>
           </div>`
         : ui.isDelayed
@@ -892,12 +892,12 @@
       return `
         <section class="kpi-grid kpi-grid-4">
           <article class="kpi-card">
-            <div class="kpi-label">${isLive ? "Completed 2m Cycles" : "Avg. Daily Throughput"}</div>
+            <div class="kpi-label">${isLive ? "Uploaded Batches" : "Avg. Daily Throughput"}</div>
             <div class="kpi-value">${isLive ? completed.length : avgDaily}</div>
             <div class="kpi-meta"><span>${isLive && curCycle ? `${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}: Cycle #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / day"}</span></div>
           </article>
           <article class="kpi-card">
-            <div class="kpi-label">${isLive ? "Avg. Items / Completed Cycle" : "Bin 1 – Metal Share"}</div>
+            <div class="kpi-label">${isLive ? "Avg. Items / Uploaded Batch" : "Bin 1 – Metal Share"}</div>
             <div class="kpi-value">${isLive ? completedAvg : `${bin1Share}%`}</div>
             <div class="kpi-meta"><span>${isLive ? `${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Latest recorded"} cycle metal share: ${bin1Share}%` : "Sorted via M18 Inductive Sensor"}</span></div>
           </article>
@@ -907,7 +907,7 @@
             <div class="kpi-meta"><span>${!isLive ? "Bin 1 + Bin 2 (Sample)" : ui.isConfirmedLive ? "Bin 1 + Bin 2 (current cycle)" : ui.isDelayed ? "Bin 1 + Bin 2 (delayed cycle)" : "Bin 1 + Bin 2 (last recorded cycle)"}</span></div>
           </article>
           <article class="kpi-card">
-            <div class="kpi-label">${!isLive ? "Sample Recycling Rate" : ui.isConfirmedLive ? "Current Cycle Recycling Rate" : ui.isDelayed ? "Latest Cycle Rate (Delayed)" : "Last Recorded Cycle Rate"}</div>
+            <div class="kpi-label">${!isLive ? "Sample Recycling Rate" : ui.isConfirmedLive ? "Current Batch Recycling Rate" : ui.isDelayed ? "Latest Cycle Rate (Delayed)" : "Last Recorded Cycle Rate"}</div>
             <div class="kpi-value">${m.recyclingRate}%</div>
             <div class="kpi-meta"><span>${isLive && curCycle ? `Cycle #${curCycle.cycleNumber}${ui.isOutdated ? ` (${ui.isDelayed ? "Delayed" : "Stale"})` : ""} · (Bin 1 + Bin 2) / Total` : "(Bin 1 + Bin 2) / Total × 100"}</span></div>
           </article>
@@ -918,8 +918,8 @@
             ? `<section class="card card-chart">
                 <div class="card-header">
                   <div>
-                    <h2 class="card-title">Cycle-by-Cycle Comparison (Processed 2-Minute Cycles)</h2>
-                    <p class="card-subtitle">Final cumulative totals from completed 2-minute cycles${curCycle ? ` (Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "in progress" : "incomplete"})` : ""}</p>
+                    <h2 class="card-title">Counting Batch Comparison</h2>
+                    <p class="card-subtitle">Final counts from successful firmware uploads${curCycle ? ` (Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "in progress" : "incomplete"})` : ""}</p>
                   </div>
                   <span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${completed.length} Completed${curCycle ? ` · Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}` : ""}</span>
                 </div>
@@ -955,7 +955,7 @@
           </div>
 
           <div class="raw-scope-note">
-            <strong>Cumulative Counter Note:</strong> The WeMos D1 R2 uploads cumulative bin counters (Fields 1–3) every ~20 seconds during a 2-minute cycle. Consecutive entries below are raw channel snapshots and must not be summed as separate events.
+            <strong>Counting Batch Note:</strong> The ESP8266 uploads item counts every 120 seconds. Counters reset only after a successful ThingSpeak upload; if an upload fails, counts are retained for the next attempt. Each successful entry represents one uploaded counting batch.
             ${isLive && latestRaw ? ` · <strong>Latest Entry #${esc(latestRaw.entry_id)}</strong> recorded <strong>${esc(telemetry.lastSyncedAt)}</strong>${ui.isOutdated ? ` (<strong style="color:${ui.isStale ? "#9a3412" : "#92400e"};">${ui.isDelayed ? "Delayed" : "Stale"}: ${esc(freshness.ageLabel)}</strong>)` : ""}.` : ""}
           </div>
 
@@ -966,7 +966,7 @@
                 <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
               </div>
               <div class="raw-field-value">${latestRaw ? latestRaw.field1 : "—"}</div>
-              <div class="raw-field-name">Bin 1 – Metal (FC-51 IR)</div>
+              <div class="raw-field-name">Bin 3 – General Waste (FC-51 IR)</div>
               <div class="raw-field-meta">${latestRaw ? `Entry #${esc(latestRaw.entry_id)} · ${esc(telemetry.lastSyncedAt)}` : "Connect Live ThingSpeak"}</div>
             </article>
 
@@ -986,7 +986,7 @@
                 <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
               </div>
               <div class="raw-field-value">${latestRaw ? latestRaw.field3 : "—"}</div>
-              <div class="raw-field-name">Bin 3 – General Waste (FC-51 IR)</div>
+              <div class="raw-field-name">Bin 1 – Metal (FC-51 IR)</div>
               <div class="raw-field-meta">${latestRaw ? `Entry #${esc(latestRaw.entry_id)} · ${esc(telemetry.lastSyncedAt)}` : "Connect Live ThingSpeak"}</div>
             </article>
 
@@ -995,18 +995,18 @@
                 <span class="raw-field-tag">Field 4</span>
                 <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-grey"}">${isLive ? esc(freshness.label) : "Standby"}</span>
               </div>
-              <div class="raw-field-value" style="font-size:17px;">${latestRaw && latestRaw.field4Status ? `${esc(latestRaw.field4Status.raw || "0")} (${latestRaw.field4Status.raw === "1" ? "Metal Detected" : "Standby"})` : "—"}</div>
-              <div class="raw-field-name">M18 Inductive Sensor Status</div>
-              <div class="raw-field-meta">${latestRaw ? "1 = Metal Detected · 0 = Standby" : "Connect Live ThingSpeak"}</div>
+              <div class="raw-field-value" style="font-size:17px;">${latestRaw && latestRaw.field4Status ? esc(latestRaw.field4Status.raw || "0") : "—"}</div>
+              <div class="raw-field-name">M18 Inductive Sensor – Detection Count</div>
+              <div class="raw-field-meta">${latestRaw ? "Detection events in the uploaded counting batch" : "Connect Live ThingSpeak"}</div>
             </article>
           </div>
 
           <div id="analytics-raw-line-chart" class="chart-box"></div>
           <div class="chart-legend">
-            <span class="legend-item"><span class="legend-line" style="background:#2786C7;"></span>Field 1 · Metal</span>
+            <span class="legend-item"><span class="legend-line" style="background:#2786C7;"></span>Field 1 · Bin 3 – General Waste</span>
             <span class="legend-item"><span class="legend-line" style="background:#168747;"></span>Field 2 · Other Recyclables</span>
-            <span class="legend-item"><span class="legend-line" style="background:#87939D;"></span>Field 3 · General Waste</span>
-            <span class="legend-item"><span class="legend-line" style="background:#E66B42;"></span>Field 4 · M18 Inductive (1 = Metal, 0 = Standby)</span>
+            <span class="legend-item"><span class="legend-line" style="background:#87939D;"></span>Field 3 · Bin 1 – Metal</span>
+            <span class="legend-item"><span class="legend-line" style="background:#E66B42;"></span>Field 4 · M18 Inductive Detection Count</span>
           </div>
         </section>
 
@@ -1015,7 +1015,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Waste Composition Share</h2>
-                <p class="card-subtitle">${!isLive ? "Distribution across the 3 waste streams" : ui.isConfirmedLive ? "Current 2-minute cycle distribution" : ui.isDelayed ? "Latest recorded cycle distribution (Delayed)" : "Last recorded cycle distribution (Stale)"}</p>
+                <p class="card-subtitle">${!isLive ? "Distribution across the 3 waste streams" : ui.isConfirmedLive ? "Current uploaded batch distribution" : ui.isDelayed ? "Latest recorded cycle distribution (Delayed)" : "Last recorded cycle distribution (Stale)"}</p>
               </div>
               <button class="btn btn-secondary btn-sm" id="export-csv-btn">${isLive ? "Export ThingSpeak CSV" : "Export Sample CSV"}</button>
             </div>
@@ -1041,7 +1041,7 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Completed Cycles History</h2>
-              <p class="card-subtitle">Automatic counter-reset cycle detection from ThingSpeak uploads</p>
+              <p class="card-subtitle">Each successful ThingSpeak upload is one completed counting batch</p>
             </div>
             <span class="badge ${!isLive ? "badge-amber" : ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${isLive ? `${allCyclesNewestFirst.length} Cycle(s) Recorded${ui.isOutdated ? " · Historical" : ""}` : "Live ThingSpeak Only"}</span>
           </div>
@@ -1353,9 +1353,7 @@
               <div class="form-field">
                 <label class="form-label" for="cfg-interval">Telemetry Interval (seconds)</label>
                 <select id="cfg-interval" class="select">
-                  <option value="20" ${station.sampleIntervalSec === 20 ? "selected" : ""}>20 seconds (ESP8266 Upload Interval)</option>
-                  <option value="30" ${station.sampleIntervalSec === 30 ? "selected" : ""}>30 seconds</option>
-                  <option value="60" ${station.sampleIntervalSec === 60 ? "selected" : ""}>60 seconds</option>
+                  <option value="120" ${station.sampleIntervalSec === 120 ? "selected" : ""}>120 seconds (ESP8266 Upload Interval)</option>
                 </select>
               </div>
             </div>
@@ -1386,7 +1384,7 @@
               <div class="form-field">
                 <label class="form-label">Channel Field Mapping (Fields 1–4)</label>
                 <div class="form-hint" style="padding-top:4px;">
-                  Field 1: Bin 1 – Metal · Field 2: Bin 2 – Other Recyclables · Field 3: Bin 3 – General Waste · Field 4: M18 Inductive Sensor
+                  Field 1: Bin 3 – General Waste · Field 2: Bin 2 – Other Recyclables · Field 3: Bin 1 – Metal · Field 4: M18 Inductive Detection Count
                 </div>
               </div>
               <div class="form-field">

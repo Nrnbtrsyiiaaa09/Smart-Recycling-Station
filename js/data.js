@@ -55,7 +55,7 @@
       firmware: "v1.4.2",
       wifiRssi: "-58 dBm",
       uptime: "6d 14h 22m",
-      sampleIntervalSec: 20,
+      sampleIntervalSec: 120,
       thingspeak: {
         channelId: "",
         readKey: "",
@@ -78,7 +78,7 @@
         lastUpdatedLabel: "Sample Demo",
         color: "#2786C7",
         badgeClass: "badge-blue",
-        sensors: ["M18 Inductive Sensor", "FC-51 IR #1"]
+        sensors: ["FC-51 IR #3"]
       },
       {
         id: "other",
@@ -102,7 +102,7 @@
         lastUpdatedLabel: "Sample Demo",
         color: "#87939D",
         badgeClass: "badge-grey",
-        sensors: ["FC-51 IR #3"]
+        sensors: ["FC-51 IR #1"]
       }
     ],
 
@@ -112,28 +112,28 @@
         name: "M18 Inductive Sensor",
         model: "LJ18A3-8-Z/BX (NPN)",
         pin: "D5 (GPIO14)",
-        assignedBin: "Bin 1 – Metal",
-        role: "Metallic object classification",
-        reading: "Standby (No Metal)",
+        assignedBin: "Separate metal-detection counter",
+        role: "Counts inductive detection events independently from bin item counts",
+        reading: "Sample detections: 0",
         health: "Healthy"
       },
       {
         id: "S-IR1",
         name: "FC-51 IR Sensor #1",
         model: "FC-51 Infrared Obstacle",
-        pin: "D1 (GPIO5)",
-        assignedBin: "Bin 1 – Metal",
-        role: "Object insertion counter (IR beam)",
-        reading: "Sample Count: 428",
+        pin: "D2",
+        assignedBin: "Bin 3 – General Waste",
+        role: "General waste item insertion counter",
+        reading: "Sample Count: 312",
         health: "Healthy"
       },
       {
         id: "S-IR2",
         name: "FC-51 IR Sensor #2",
         model: "FC-51 Infrared Obstacle",
-        pin: "D2 (GPIO4)",
+        pin: "D3",
         assignedBin: "Bin 2 – Other Recyclables",
-        role: "Object insertion counter (IR beam)",
+        role: "Other recyclable item insertion counter",
         reading: "Sample Count: 586",
         health: "Healthy"
       },
@@ -141,10 +141,10 @@
         id: "S-IR3",
         name: "FC-51 IR Sensor #3",
         model: "FC-51 Infrared Obstacle",
-        pin: "D6 (GPIO12)",
-        assignedBin: "Bin 3 – General Waste",
-        role: "Object insertion counter (IR beam)",
-        reading: "Sample Count: 312",
+        pin: "D4",
+        assignedBin: "Bin 1 – Metal",
+        role: "Metal bin item insertion counter",
+        reading: "Sample Count: 428",
         health: "Healthy"
       }
     ],
@@ -353,7 +353,7 @@
     if (cfg.stationName) SRS.state.station.name = cfg.stationName;
     if (cfg.location) SRS.state.station.location = cfg.location;
     if (cfg.controller) SRS.state.station.controller = cfg.controller;
-    if (cfg.sampleIntervalSec) SRS.state.station.sampleIntervalSec = cfg.sampleIntervalSec;
+    SRS.state.station.sampleIntervalSec = 120;
     if (cfg.thingspeak) {
       SRS.state.station.thingspeak.channelId = cfg.thingspeak.channelId || "";
       SRS.state.station.thingspeak.readKey = cfg.thingspeak.readKey || "";
@@ -405,10 +405,7 @@
     SRS.state.telemetry.channelName = null;
     SRS.state.telemetry.rawFeeds = [];
     SRS.state.telemetry.inductiveSensorStatus = {
-      raw: "0",
-      isDetected: false,
-      label: "Standby (No Metal)",
-      badgeClass: "badge-slate"
+      raw: "0", count: 0, label: "0 detections", badgeClass: "badge-slate"
     };
     SRS.state.cycles = {
       currentCycle: null,
@@ -424,44 +421,29 @@
 
   SRS.applyThingSpeakData = function (tsData) {
     const f = tsData.latestFields;
-
-    const bin1Card = SRS.state.bins[0];
-    const bin2Card = SRS.state.bins[1];
-    const bin3Card = SRS.state.bins[2];
-
+    const bin1Card = SRS.state.bins.find((b) => b.id === "metal");
+    const bin2Card = SRS.state.bins.find((b) => b.id === "other");
+    const bin3Card = SRS.state.bins.find((b) => b.id === "general");
     if (bin1Card) {
-      bin1Card.count = f.bin1Count;
+      bin1Card.count = f.metalCount;
       bin1Card.cycleTarget = SRS.state.station.thresholds.criticalCount;
       bin1Card.lastUpdatedLabel = `Entry #${tsData.latestEntryId}`;
     }
     if (bin2Card) {
-      bin2Card.count = f.bin2Count;
+      bin2Card.count = f.otherCount;
       bin2Card.cycleTarget = SRS.state.station.thresholds.criticalCount;
       bin2Card.lastUpdatedLabel = `Entry #${tsData.latestEntryId}`;
     }
     if (bin3Card) {
-      bin3Card.count = f.bin3Count;
+      bin3Card.count = f.generalCount;
       bin3Card.cycleTarget = SRS.state.station.thresholds.criticalCount;
       bin3Card.lastUpdatedLabel = `Entry #${tsData.latestEntryId}`;
     }
-
     const sensorMap = {
-      "S-M18": {
-        reading: `${f.inductiveSensorStatus.label} (${f.inductiveSensorStatus.raw || "N/A"})`,
-        health: "Healthy"
-      },
-      "S-IR1": {
-        reading: `Field 1 (Bin 1): ${f.bin1Count}`,
-        health: "Healthy"
-      },
-      "S-IR2": {
-        reading: `Field 2 (Bin 2): ${f.bin2Count}`,
-        health: "Healthy"
-      },
-      "S-IR3": {
-        reading: `Field 3 (Bin 3): ${f.bin3Count}`,
-        health: "Healthy"
-      }
+      "S-M18": { reading: `Field 4: ${f.inductiveSensorStatus.label}`, health: "Healthy" },
+      "S-IR1": { reading: `Field 1 (Bin 3 – General Waste): ${f.generalCount}`, health: "Healthy" },
+      "S-IR2": { reading: `Field 2 (Bin 2 – Other Recyclables): ${f.otherCount}`, health: "Healthy" },
+      "S-IR3": { reading: `Field 3 (Bin 1 – Metal): ${f.metalCount}`, health: "Healthy" }
     };
 
     SRS.state.sensors.forEach((s) => {
@@ -539,7 +521,7 @@
     const ageMs = Math.max(0, nowMs - feedMs);
     const ageLabel = SRS.formatDurationAgo(ageMs);
 
-    // Hardware uploads every 20s within a 2m cycle; allow 3m buffer for minor drift
+    // Firmware uploads a counting batch every 120s; allow a 3m freshness window including retry delay.
     if (ageMs <= 180000) {
       return {
         status: "live",

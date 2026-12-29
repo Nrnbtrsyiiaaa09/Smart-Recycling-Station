@@ -362,7 +362,7 @@
       } else if (isSample) {
         actionCalloutHtml = `
           <div class="notice-banner" style="margin-bottom:20px;">
-            <span><strong>Sample Telemetry Preview:</strong> Displaying offline demonstration counts. Live threshold alerts trigger at Warning ≥ ${m.thresholds.warningCount} and Critical ≥ ${m.thresholds.criticalCount} items per 2-minute cycle.</span>
+            <span><strong>Sample Telemetry Preview:</strong> Displaying offline demonstration counts. Live threshold alerts trigger at Warning ≥ ${m.thresholds.warningCount} and Critical ≥ ${m.thresholds.criticalCount} items per uploaded counting batch.</span>
             <span class="badge badge-amber">Sample Mode</span>
           </div>
         `;
@@ -390,7 +390,7 @@
       const cycleKpiBadge = !isLive
         ? '<span class="trend-up">+12.4%</span><span>vs last 7 days</span>'
         : curCycle
-          ? `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">Cycle #${curCycle.cycleNumber} · ${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Last Recorded"}</span>`
+          ? `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">Batch #${curCycle.cycleNumber} · ${ui.isConfirmedLive ? "Current" : ui.isDelayed ? "Delayed" : "Last Recorded"}</span>`
           : `<span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${ui.isConfirmedLive ? "Bin 1 + Bin 2 + Bin 3" : "Last Recorded Total"}</span>`;
 
       const rateKpiBadge = !showKpiValues
@@ -468,7 +468,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Counting Period Analytics</h2>
-                <p class="card-subtitle">${isLive ? `Final counts from successfully uploaded counting batches${curCycle ? ` (${ui.isConfirmedLive ? `active Cycle #${curCycle.cycleNumber}` : `latest Cycle #${curCycle.cycleNumber}`} excluded until completed)` : ""}` : "Final accumulated counts across sample 2-minute cycles"}</p>
+                <p class="card-subtitle">${isLive ? `Final counts from successfully uploaded counting batches${curCycle ? ` (${ui.isConfirmedLive ? `active Batch #${curCycle.cycleNumber}` : `latest Batch #${curCycle.cycleNumber}`} excluded until completed)` : ""}` : "Final accumulated counts across sample counting batches"}</p>
               </div>
               <div class="segmented-control" role="group" aria-label="Chart cycle range">
                 <button class="segment-btn ${chartRange === "7c" ? "active" : ""}" data-chart-range="7c">7 Cycles</button>
@@ -521,7 +521,7 @@
                 <h2 class="card-title">${curCycle ? `${ui.isConfirmedLive ? "Current 2-Minute Cycle" : ui.isDelayed ? "Latest Recorded Cycle (Delayed)" : "Last Recorded Cycle (Stale)"} (#${curCycle.cycleNumber})` : isLive ? "Last Recorded Counts" : "Bin Item Counts (Sample)"}</h2>
                 <p class="card-subtitle">${curCycle ? `${curCycle.readingCount} / ${curCycle.expectedReadings} uploads (${curCycle.progressPercent}%) · ${esc(curCycle.timeWindow)}` : isLive ? "Counts retrieved from ThingSpeak Fields 1–3" : "Sample IR object counts vs. count-based target (Sample mode)"}</p>
               </div>
-              <span class="badge ${!isLive ? "badge-amber" : ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${curCycle ? `${ui.isConfirmedLive ? "Current Cycle Rate" : "Cycle Rate"}: ${curCycle.recyclingRate}% · ${curCycle.progressPercent}%` : isLive ? `Cycle Rate: ${m.recyclingRate}%` : "Sample Data"}</span>
+              <span class="badge ${!isLive ? "badge-amber" : ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${curCycle ? `${ui.isConfirmedLive ? "Current Batch Rate" : "Cycle Rate"}: ${curCycle.recyclingRate}% · ${curCycle.progressPercent}%` : isLive ? `Batch Rate: ${m.recyclingRate}%` : "Sample Data"}</span>
             </div>
             ${
               curCycle
@@ -572,7 +572,7 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">SDG 11 · Target 11.6 Campus Diversion Impact</h2>
-              <p class="card-subtitle">Accumulated source separation across ${isLive ? `${m.sdg.cycleCount} tracked 2-minute cycle(s)` : "sample demonstration data"} at ${esc(station.location)} (BIW33803)</p>
+              <p class="card-subtitle">Accumulated source separation across ${isLive ? `${m.sdg.cycleCount} tracked counting batch(es)` : "sample demonstration data"} at ${esc(station.location)} (BIW33803)</p>
             </div>
             <span class="badge ${isLive ? "badge-green" : "badge-amber"}">${isLive ? `Accumulated · ${m.sdg.cycleCount} Tracked Cycle(s)` : "Sample Preview Data"}</span>
           </div>
@@ -679,7 +679,7 @@
                   <span class="card-subtitle">${
                     isLive
                       ? ui.isConfirmedLive
-                        ? "Current 2m cycle"
+                        ? "Current uploaded batch"
                         : ui.isDelayed
                           ? "Delayed snapshot"
                           : "Last recorded (Stale)"
@@ -870,13 +870,13 @@
 
       const cycleRowsHtml =
         allCyclesNewestFirst.length === 0
-          ? `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:24px;">Connect ThingSpeak in Settings to view completed 2-minute cycle records.</td></tr>`
+          ? `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:24px;">Connect ThingSpeak in Settings to view uploaded counting batch records.</td></tr>`
           : allCyclesNewestFirst
               .map((c) => {
                 const statusBadge = c.isCompleted ? "badge-green" : "badge-teal";
                 return `
                   <tr>
-                    <td><strong>Cycle #${c.cycleNumber}</strong></td>
+                    <td><strong>Batch #${c.cycleNumber}</strong></td>
                     <td><span class="badge ${statusBadge}">${esc(c.status)}</span></td>
                     <td>${esc(c.timeWindow)}<div class="form-hint">${c.readingCount} uploads · Entries #${c.startEntryId}–#${c.endEntryId}</div></td>
                     <td>${c.metal}</td>
@@ -894,7 +894,7 @@
           <article class="kpi-card">
             <div class="kpi-label">${isLive ? "Uploaded Batches" : "Avg. Daily Throughput"}</div>
             <div class="kpi-value">${isLive ? completed.length : avgDaily}</div>
-            <div class="kpi-meta"><span>${isLive && curCycle ? `${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}: Cycle #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / day"}</span></div>
+            <div class="kpi-meta"><span>${isLive && curCycle ? `${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}: Batch #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / day"}</span></div>
           </article>
           <article class="kpi-card">
             <div class="kpi-label">${isLive ? "Avg. Items / Uploaded Batch" : "Bin 1 – Metal Share"}</div>
@@ -909,7 +909,7 @@
           <article class="kpi-card">
             <div class="kpi-label">${!isLive ? "Sample Recycling Rate" : ui.isConfirmedLive ? "Current Batch Recycling Rate" : ui.isDelayed ? "Latest Cycle Rate (Delayed)" : "Last Recorded Cycle Rate"}</div>
             <div class="kpi-value">${m.recyclingRate}%</div>
-            <div class="kpi-meta"><span>${isLive && curCycle ? `Cycle #${curCycle.cycleNumber}${ui.isOutdated ? ` (${ui.isDelayed ? "Delayed" : "Stale"})` : ""} · (Bin 1 + Bin 2) / Total` : "(Bin 1 + Bin 2) / Total × 100"}</span></div>
+            <div class="kpi-meta"><span>${isLive && curCycle ? `Batch #${curCycle.cycleNumber}${ui.isOutdated ? ` (${ui.isDelayed ? "Delayed" : "Stale"})` : ""} · (Bin 1 + Bin 2) / Total` : "(Bin 1 + Bin 2) / Total × 100"}</span></div>
           </article>
         </section>
 
@@ -919,9 +919,9 @@
                 <div class="card-header">
                   <div>
                     <h2 class="card-title">Counting Batch Comparison</h2>
-                    <p class="card-subtitle">Final counts from successful firmware uploads${curCycle ? ` (Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "in progress" : "incomplete"})` : ""}</p>
+                    <p class="card-subtitle">Final counts from successful firmware uploads${curCycle ? ` (Batch #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "in progress" : "incomplete"})` : ""}</p>
                   </div>
-                  <span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${completed.length} Completed${curCycle ? ` · Cycle #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}` : ""}</span>
+                  <span class="badge ${ui.isConfirmedLive ? "badge-green" : ui.isDelayed ? "badge-amber" : "badge-orange"}">${completed.length} Completed${curCycle ? ` · Batch #${curCycle.cycleNumber} ${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}` : ""}</span>
                 </div>
                 <div id="analytics-cycle-chart" class="chart-box chart-box-fill"></div>
                 <div class="chart-legend">
@@ -937,7 +937,7 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">${isLive && ui.isOutdated ? "Last Recorded Sensor Readings (ThingSpeak Feed)" : "Live Sensor Readings (Raw ThingSpeak Feed Data)"}</h2>
-              <p class="card-subtitle">${isLive && ui.isOutdated ? `Showing last recorded ThingSpeak Fields 1–4 archive (${ui.isDelayed ? "Delayed" : "Stale"} · ${esc(freshness.ageLabel)}), separate from processed 2-minute cycle totals` : "Latest unprocessed ThingSpeak Fields 1–4 readings over time, separate from processed 2-minute cycle totals"}</p>
+              <p class="card-subtitle">${isLive && ui.isOutdated ? `Showing last recorded ThingSpeak Fields 1–4 archive (${ui.isDelayed ? "Delayed" : "Stale"} · ${esc(freshness.ageLabel)}), separate from uploaded counting batch totals` : "Latest unprocessed ThingSpeak Fields 1–4 readings over time, separate from uploaded counting batch totals"}</p>
             </div>
             <div class="filter-group" style="align-items:center;">
               <span class="badge ${isLive ? esc(freshness.badgeClass) : "badge-amber"}">
@@ -1091,7 +1091,7 @@
                  </svg>
                </div>
                <div class="empty-state-title">${showAllNormalEmpty ? "No active alerts at the moment." : `No ${isAuth ? "live Firestore" : "sample"} alerts match the selected filter.`}</div>
-               <p class="empty-state-subtitle">Active threshold configuration: Warning ≥ ${station.thresholds.warningCount} items · Critical ≥ ${station.thresholds.criticalCount} items per 2-minute cycle.</p>
+               <p class="empty-state-subtitle">Active threshold configuration: Warning ≥ ${station.thresholds.warningCount} items · Critical ≥ ${station.thresholds.criticalCount} items per uploaded counting batch.</p>
              </div>`
           : filtered
               .map((a) => {
@@ -1319,7 +1319,7 @@
               <span class="badge badge-amber">Staff Role</span>
             </div>
             <p style="font-size:14px; color:var(--text-secondary); margin-bottom:16px;">
-              Current provisional item thresholds: <strong>Warning ≥ ${station.thresholds.warningCount} items</strong> and <strong>Critical ≥ ${station.thresholds.criticalCount} items</strong> per 2-minute cycle.
+              Current provisional item thresholds: <strong>Warning ≥ ${station.thresholds.warningCount} items</strong> and <strong>Critical ≥ ${station.thresholds.criticalCount} items</strong> per uploaded counting batch.
             </p>
             <button class="btn btn-primary btn-sm" data-navigate="overview">Return to Overview</button>
           </section>
@@ -1409,11 +1409,11 @@
             </div>
             <div class="form-grid">
               <div class="form-field">
-                <label class="form-label" for="cfg-warn-count">Warning Threshold (items / cycle)</label>
+                <label class="form-label" for="cfg-warn-count">Warning Threshold (items / uploaded batch)</label>
                 <input id="cfg-warn-count" class="input" type="number" min="1" max="500" value="${station.thresholds.warningCount}" required />
               </div>
               <div class="form-field">
-                <label class="form-label" for="cfg-crit-count">Critical Threshold (items / cycle)</label>
+                <label class="form-label" for="cfg-crit-count">Critical Threshold (items / uploaded batch)</label>
                 <input id="cfg-crit-count" class="input" type="number" min="2" max="1000" value="${station.thresholds.criticalCount}" required />
               </div>
             </div>

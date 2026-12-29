@@ -98,6 +98,42 @@
       cycleChartData: completedCycles.slice(-12) };
   }
 
+  // Aggregate uploaded batch counts for the browser's current local calendar day.
+  // Each ThingSpeak feed is one successfully uploaded firmware counting batch.
+  function buildDailyTotals(feeds, now = new Date()) {
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const day = now.getDate();
+    const totals = { metal: 0, other: 0, general: 0, total: 0, recyclable: 0, batches: 0 };
+
+    feeds.forEach((feed) => {
+      const createdAt = new Date(feed.created_at);
+      if (Number.isNaN(createdAt.getTime()) ||
+          createdAt.getFullYear() !== year ||
+          createdAt.getMonth() !== month ||
+          createdAt.getDate() !== day) return;
+
+      const general = Math.max(0, Math.round(parseNumericField(feed.field1, 0)));
+      const other = Math.max(0, Math.round(parseNumericField(feed.field2, 0)));
+      const metal = Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
+
+      totals.general += general;
+      totals.other += other;
+      totals.metal += metal;
+      totals.total += general + other + metal;
+      totals.recyclable += metal + other;
+      totals.batches += 1;
+    });
+
+    totals.recyclingRate = totals.total > 0
+      ? ((totals.recyclable / totals.total) * 100).toFixed(1)
+      : "0";
+    totals.dateLabel = now.toLocaleDateString(undefined, {
+      day: "numeric", month: "short", year: "numeric"
+    });
+    return totals;
+  }
+
   function buildHourlyActivity(feeds) {
     const byHour = new Map();
     feeds.forEach((feed) => {
@@ -196,6 +232,7 @@
       const latestFields = { generalCount, otherCount, metalCount, totalItems, recyclingRate, inductiveSensorStatus };
 
       const cycles = analyzeCycles(allFeeds);
+      const dailyTotals = buildDailyTotals(allFeeds);
       const hourlyActivity = buildHourlyActivity(allFeeds);
       const recentActivity = buildRecentActivity(allFeeds);
 
@@ -217,6 +254,7 @@
         latestFormattedTime: formatShortTime(latest.created_at),
         totalEntriesFetched: allFeeds.length,
         latestFields,
+        dailyTotals,
         feeds: normalizedFeeds,
         cycles,
         hourlyActivity,

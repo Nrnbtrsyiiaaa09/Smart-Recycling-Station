@@ -320,16 +320,9 @@
     return Number.isFinite(n) ? Math.max(0, n) : null;
   }
 
-  function parseField4Binary(f) {
-    const raw =
-      f && f.field4Status && f.field4Status.raw !== undefined && f.field4Status.raw !== null
-        ? String(f.field4Status.raw).trim()
-        : f && f.field4 !== undefined && f.field4 !== null
-          ? String(f.field4).trim()
-          : "";
-    if (raw === "1") return 1;
-    if (raw === "0") return 0;
-    return null;
+  function parseField4Count(f) {
+    if (f && f.field4 !== undefined && f.field4 !== null) return parseFiniteReading(f.field4);
+    return f && f.field4Status ? parseFiniteReading(f.field4Status.raw) : null;
   }
 
   function drawRawFeedLineSvg(container, feeds) {
@@ -391,13 +384,16 @@
       `;
     }
 
-    // Separate binary track for Field 4 (0 / 1); transparent background matching Fields 1-3 grid
+    // Separate numeric track for Field 4 (M18 detection-event count).
+    const f4Values = orderedFeeds.map(({ f }) => parseField4Count(f)).filter((v) => v !== null);
+    const f4Max = Math.max(1, ...f4Values);
     const f4OneY = statusTop + 11;
     const f4ZeroY = statusBottom - 11;
+    const getF4Y = (value) => f4ZeroY - (Math.max(0, value) / f4Max) * (f4ZeroY - f4OneY);
     gridHtml += `
       <line x1="${pad.left}" y1="${f4OneY}" x2="${width - pad.right}" y2="${f4OneY}" stroke="#D8EBDF" stroke-dasharray="3 3" />
       <line x1="${pad.left}" y1="${f4ZeroY}" x2="${width - pad.right}" y2="${f4ZeroY}" stroke="#D8EBDF" />
-      <text x="${pad.left - 8}" y="${f4OneY + 4}" text-anchor="end" font-size="10" font-weight="600" fill="#E66B42">1</text>
+      <text x="${pad.left - 8}" y="${f4OneY + 4}" text-anchor="end" font-size="10" font-weight="600" fill="#E66B42">${f4Max}</text>
       <text x="${pad.left - 8}" y="${f4ZeroY + 3}" text-anchor="end" font-size="10" font-weight="600" fill="#637D71">0</text>
     `;
 
@@ -454,9 +450,9 @@
     });
 
     const seriesMeta = [
-      { key: "field1", label: "Field 1 · Bin 1 – Metal", color: "#2786C7" },
+      { key: "field1", label: "Field 1 · Bin 3 – General Waste", color: "#2786C7" },
       { key: "field2", label: "Field 2 · Bin 2 – Other Recyclables", color: "#168747" },
-      { key: "field3", label: "Field 3 · Bin 3 – General Waste", color: "#87939D" }
+      { key: "field3", label: "Field 3 · Bin 1 – Metal", color: "#87939D" }
     ];
 
     let linesHtml = "";
@@ -492,7 +488,7 @@
       }
     });
 
-    // Step polyline for Field 4 (binary 0 or 1; breaks on missing/Unavailable values or long gaps)
+    // Numeric line for Field 4 inductive detection counts.
     let f4Segment = [];
     let prevF4Val = null;
     orderedFeeds.forEach(({ f }, idx) => {
@@ -505,7 +501,7 @@
         f4Segment = [];
         prevF4Val = null;
       }
-      const f4Val = parseField4Binary(f);
+      const f4Val = parseField4Count(f);
       if (f4Val === null) {
         if (f4Segment.length >= 2) {
           linesHtml += `
@@ -517,9 +513,9 @@
         return;
       }
       const x = xCoords[idx];
-      const y = f4Val === 1 ? f4OneY : f4ZeroY;
+      const y = getF4Y(f4Val);
       if (prevF4Val !== null) {
-        const prevY = prevF4Val === 1 ? f4OneY : f4ZeroY;
+        const prevY = getF4Y(prevF4Val);
         f4Segment.push(`${x.toFixed(1)},${prevY.toFixed(1)}`);
       }
       f4Segment.push(`${x.toFixed(1)},${y.toFixed(1)}`);
@@ -540,9 +536,8 @@
       const v2 = parseFiniteReading(f.field2);
       const v3 = parseFiniteReading(f.field3);
       const f4Val = parseField4Binary(f);
-      const f4Label =
-        f4Val === 1 ? "1 (Metal Detected)" : f4Val === 0 ? "0 (Standby)" : "Unavailable";
-      const tip = `Entry #${f.entry_id ?? idx + 1} (${formatTooltipFeedTimestamp(f.created_at)}) · F1 Metal: ${v1 !== null ? v1 : "N/A"} | F2 Other: ${v2 !== null ? v2 : "N/A"} | F3 General: ${v3 !== null ? v3 : "N/A"} | F4 M18: ${f4Label}`;
+      const f4Label = f4Val !== null ? `${f4Val} detection(s)` : "Unavailable";
+      const tip = `Entry #${f.entry_id ?? idx + 1} (${formatTooltipFeedTimestamp(f.created_at)}) · F1 General: ${v1 !== null ? v1 : "N/A"} | F2 Other: ${v2 !== null ? v2 : "N/A"} | F3 Metal: ${v3 !== null ? v3 : "N/A"} | F4 M18 detections: ${f4Label}`;
 
       const dotR = count > 60 ? 2.2 : 3.2;
       if (v1 !== null) {
@@ -558,7 +553,7 @@
         pointsHtml += `\n        <circle cx="${x.toFixed(1)}" cy="${y3.toFixed(1)}" r="${dotR}" fill="#87939D" stroke="#ffffff" stroke-width="1" />`;
       }
       if (f4Val !== null) {
-        const f4Y = f4Val === 1 ? f4OneY : f4ZeroY;
+        const f4Y = getF4Y(f4Val);
         pointsHtml += `\n        <circle cx="${x.toFixed(1)}" cy="${f4Y.toFixed(1)}" r="${dotR}" fill="#E66B42" stroke="#ffffff" stroke-width="1" />`;
       }
 
@@ -650,7 +645,7 @@
       .join("");
 
     container.innerHTML = `
-      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Raw ThingSpeak sensor readings line chart (Fields 1–3 counts and Field 4 M18 Inductive 0/1 status)">
+      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Raw ThingSpeak batch counts (Field 1 General, Field 2 Other, Field 3 Metal, Field 4 M18 detection count)">
         ${gridHtml}
         ${gapsHtml}
         ${linesHtml}
@@ -663,7 +658,7 @@
   }
 
   /**
-   * Renders a multi-series SVG line chart of raw ThingSpeak Fields 1-3 plus separate Field 4 (0/1) status.
+   * Renders raw ThingSpeak Fields 1–4 as numeric counting-batch readings.
    */
   SRS.renderRawFeedLineChart = function (containerId, feeds) {
     const container = document.getElementById(containerId);

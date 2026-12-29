@@ -34,6 +34,9 @@
       rawFeeds: [],
       dailyStats: null,
       dailyHistory: [],
+      currentSession: null,
+      sessionTotals: null,
+      sessionHistory: [],
       inductiveSensorStatus: {
         raw: "",
         label: "Sample Standby",
@@ -408,6 +411,9 @@
     SRS.state.telemetry.rawFeeds = [];
     SRS.state.telemetry.dailyStats = null;
     SRS.state.telemetry.dailyHistory = [];
+    SRS.state.telemetry.currentSession = null;
+    SRS.state.telemetry.sessionTotals = null;
+    SRS.state.telemetry.sessionHistory = [];
     SRS.state.telemetry.inductiveSensorStatus = {
       raw: "0", count: 0, label: "0 detections", badgeClass: "badge-slate"
     };
@@ -484,6 +490,9 @@
     SRS.state.telemetry.rawFeeds = tsData.feeds || [];
     SRS.state.telemetry.dailyStats = tsData.dailyTotals || null;
     SRS.state.telemetry.dailyHistory = tsData.dailyHistory || [];
+    SRS.state.telemetry.currentSession = tsData.currentSession || null;
+    SRS.state.telemetry.sessionTotals = tsData.sessionTotals || null;
+    SRS.state.telemetry.sessionHistory = tsData.sessionHistory || [];
     SRS.state.telemetry.inductiveSensorStatus = f.inductiveSensorStatus;
     SRS.state.station.thingspeak.status = `Connected (#${tsData.channelId})`;
   };

@@ -134,6 +134,25 @@
     return totals;
   }
 
+  // Build per-day history from the fetched ThingSpeak counting batches.
+  function buildDailyHistory(feeds) {
+    const byDay = new Map();
+    feeds.forEach((feed) => {
+      const date = new Date(feed.created_at);
+      if (Number.isNaN(date.getTime())) return;
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      if (!byDay.has(key)) byDay.set(key, { dateKey: key, dateLabel: date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), metal: 0, other: 0, general: 0, total: 0, recyclable: 0, batches: 0 });
+      const day = byDay.get(key);
+      const general = Math.max(0, Math.round(parseNumericField(feed.field1, 0)));
+      const other = Math.max(0, Math.round(parseNumericField(feed.field2, 0)));
+      const metal = Math.max(0, Math.round(parseNumericField(feed.field3, 0)));
+      day.general += general; day.other += other; day.metal += metal;
+      day.total += general + other + metal; day.recyclable += metal + other; day.batches += 1;
+    });
+    return Array.from(byDay.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey)).map((day) => ({
+      ...day, recyclingRate: day.total > 0 ? ((day.recyclable / day.total) * 100).toFixed(1) : "0"
+    }));
+  }
   function buildHourlyActivity(feeds) {
     const byHour = new Map();
     feeds.forEach((feed) => {
@@ -233,6 +252,7 @@
 
       const cycles = analyzeCycles(allFeeds);
       const dailyTotals = buildDailyTotals(allFeeds);
+      const dailyHistory = buildDailyHistory(allFeeds);
       const hourlyActivity = buildHourlyActivity(allFeeds);
       const recentActivity = buildRecentActivity(allFeeds);
 
@@ -255,6 +275,7 @@
         totalEntriesFetched: allFeeds.length,
         latestFields,
         dailyTotals,
+        dailyHistory,
         feeds: normalizedFeeds,
         cycles,
         hourlyActivity,

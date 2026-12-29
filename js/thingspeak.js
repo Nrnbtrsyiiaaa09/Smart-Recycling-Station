@@ -2,7 +2,6 @@
   "use strict";
 
   const SRS = (global.SRS = global.SRS || {});
-  const channelFeedStore = new Map();
 
   function parseNumericField(raw, fallback = null) {
     if (raw === null || raw === undefined || String(raw).trim() === "") return fallback;
@@ -33,31 +32,6 @@
     });
   }
 
-  function mergeChannelFeeds(channelId, incomingFeeds) {
-    const storeKey = String(channelId);
-    let feedMap = channelFeedStore.get(storeKey);
-    if (!feedMap) {
-      feedMap = new Map();
-      channelFeedStore.set(storeKey, feedMap);
-    }
-
-    incomingFeeds.forEach((feed) => {
-      if (!feed || feed.entry_id === undefined || feed.entry_id === null) return;
-      const entryKey = String(feed.entry_id);
-      if (!feedMap.has(entryKey)) {
-        feedMap.set(entryKey, feed);
-      }
-    });
-
-    return Array.from(feedMap.values()).sort((a, b) => {
-      const ta = Date.parse(a.created_at);
-      const tb = Date.parse(b.created_at);
-      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
-        return ta - tb;
-      }
-      return Number(a.entry_id) - Number(b.entry_id);
-    });
-  }
 
   function formatTimeOnly(isoString) {
     if (!isoString) return "—";
@@ -235,7 +209,8 @@
 
       const resolvedChannelId =
         payload.channel && payload.channel.id ? String(payload.channel.id) : cleanId;
-      const allFeeds = mergeChannelFeeds(resolvedChannelId, payload.feeds);
+      const allFeeds = [...payload.feeds].filter((feed) => feed && feed.entry_id !== undefined && feed.created_at)
+        .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 
       if (allFeeds.length === 0) {
         throw new Error("ThingSpeak channel is reachable, but it has 0 entries so far.");

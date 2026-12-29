@@ -840,6 +840,9 @@
       const allCyclesNewestFirst = [...(cycles.allCycles || [])].reverse();
       const rawFeeds = isLive ? (telemetry.rawFeeds || []) : [];
       const dailyHistory = isLive ? (telemetry.dailyHistory || []) : [];
+      const currentSession = isLive ? telemetry.currentSession : null;
+      const sessionTotals = isLive ? (telemetry.sessionTotals || null) : null;
+      const sessionHistory = isLive ? (telemetry.sessionHistory || []) : [];
       const latestRaw = rawFeeds.length > 0 ? rawFeeds[rawFeeds.length - 1] : null;
       const freshness = ui.freshness;
       const bin1Share = m.totalItems > 0 ? ((m.metalCount / m.totalItems) * 100).toFixed(1) : "0";
@@ -937,6 +940,38 @@
                     </tbody>
                   </table>
                 </div>
+              </section>`
+            : ""
+        }
+        ${
+          isLive
+            ? `<section class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Current Recycling Session</h2>
+                    <p class="card-subtitle">Automatically starts when a cleared ThingSpeak channel begins a new entry sequence</p>
+                  </div>
+                  <span class="badge badge-green">${currentSession ? esc(currentSession.status || "Active") : "Session unavailable"}</span>
+                </div>
+                <div class="kpi-grid kpi-grid-4">
+                  <article class="kpi-card"><div class="kpi-label">Session Items</div><div class="kpi-value">${sessionTotals ? Number(sessionTotals.total || 0).toLocaleString() : "—"}</div><div class="kpi-meta">Since session started</div></article>
+                  <article class="kpi-card"><div class="kpi-label">Metal</div><div class="kpi-value">${sessionTotals ? Number(sessionTotals.metal || 0).toLocaleString() : "—"}</div><div class="kpi-meta">Bin 1</div></article>
+                  <article class="kpi-card"><div class="kpi-label">Other Recyclables</div><div class="kpi-value">${sessionTotals ? Number(sessionTotals.other || 0).toLocaleString() : "—"}</div><div class="kpi-meta">Bin 2</div></article>
+                  <article class="kpi-card"><div class="kpi-label">General Waste</div><div class="kpi-value">${sessionTotals ? Number(sessionTotals.general || 0).toLocaleString() : "—"}</div><div class="kpi-meta">Bin 3</div></article>
+                </div>
+                <p class="card-subtitle">Started: ${currentSession && currentSession.startAtMs ? esc(new Date(currentSession.startAtMs).toLocaleString()) : "Waiting for first entry"} · Uploaded batches: ${sessionTotals ? Number(sessionTotals.batches || 0) : 0} · Recycling rate: ${sessionTotals ? sessionTotals.recyclingRate : "0"}%</p>
+              </section>
+              <section class="card">
+                <div class="card-header"><div><h2 class="card-title">Session History</h2><p class="card-subtitle">Previous sessions are retained in Firestore when ThingSpeak is cleared.</p></div><span class="badge badge-blue">${sessionHistory.length} Session(s)</span></div>
+                <div class="table-responsive"><table class="data-table">
+                  <thead><tr><th>Session</th><th>Started</th><th>Last Entry</th><th>Metal</th><th>Other</th><th>General</th><th>Total</th><th>Batches</th><th>Status</th></tr></thead>
+                  <tbody>${sessionHistory.length ? sessionHistory.map((session, index) => {
+                    const st = session.totals || {};
+                    const startLabel = session.startAtMs ? new Date(session.startAtMs).toLocaleString() : "—";
+                    const endLabel = session.endAtMs ? new Date(session.endAtMs).toLocaleString() : "—";
+                    return `<tr><td><strong>Session ${sessionHistory.length - index}</strong></td><td>${esc(startLabel)}</td><td>${esc(endLabel)}</td><td>${Number(st.metal || 0).toLocaleString()}</td><td>${Number(st.other || 0).toLocaleString()}</td><td>${Number(st.general || 0).toLocaleString()}</td><td><strong>${Number(st.total || 0).toLocaleString()}</strong></td><td>${Number(st.batches || 0)}</td><td><span class="badge ${session.status === "active" ? "badge-green" : "badge-slate"}">${esc(session.status || "Completed")}</span></td></tr>`;
+                  }).join("") : `<tr><td colspan="9" style="text-align:center; color:var(--text-muted); padding:24px;">No session history available yet.</td></tr>`}</tbody>
+                </table></div>
               </section>`
             : ""
         }

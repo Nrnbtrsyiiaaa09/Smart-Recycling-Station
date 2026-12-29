@@ -894,7 +894,7 @@
           <article class="kpi-card">
             <div class="kpi-label">${isLive ? "Uploaded Batches" : "Avg. Daily Throughput"}</div>
             <div class="kpi-value">${isLive ? completed.length : avgDaily}</div>
-            <div class="kpi-meta"><span>${isLive && curCycle ? `${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}: Batch #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / day"}</span></div>
+            <div class="kpi-meta"><span>${isLive && curCycle ? `${ui.isConfirmedLive ? "Active" : ui.isDelayed ? "Delayed" : "Last Recorded"}: Batch #${curCycle.cycleNumber} (${curCycle.progressPercent}%)` : "items / uploaded batch"}</span></div>
           </article>
           <article class="kpi-card">
             <div class="kpi-label">${isLive ? "Avg. Items / Uploaded Batch" : "Bin 1 – Metal Share"}</div>
@@ -909,7 +909,7 @@
           <article class="kpi-card">
             <div class="kpi-label">${!isLive ? "Sample Recycling Rate" : ui.isConfirmedLive ? "Current Batch Recycling Rate" : ui.isDelayed ? "Latest Cycle Rate (Delayed)" : "Last Recorded Cycle Rate"}</div>
             <div class="kpi-value">${m.recyclingRate}%</div>
-            <div class="kpi-meta"><span>${isLive && curCycle ? `Batch #${curCycle.cycleNumber}${ui.isOutdated ? ` (${ui.isDelayed ? "Delayed" : "Stale"})` : ""} · (Bin 1 + Bin 2) / Total` : "(Bin 1 + Bin 2) / Total × 100"}</span></div>
+            <div class="kpi-meta"><span>${isLive && curCycle ? `Batch #${curCycle.cycleNumber}${ui.isOutdated ? ` (${ui.isDelayed ? "Delayed" : "Stale"})` : ""} · (Metal + Other Recyclables) / Total` : "(Metal + Other Recyclables) / Total × 100"}</span></div>
           </article>
         </section>
 
